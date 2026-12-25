@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<io.github.nicochanyo.sonypods.ProgressiveBlurFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<io.github.panda35064.edifierpods.ProgressiveBlurFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/layoutRootBlur"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -15,7 +15,7 @@
         android:clipChildren="true">
 
         <!-- ==================== TAB 0: HEADSET CONTROL ==================== -->
-        <io.github.nicochanyo.sonypods.CouiBounceScrollView
+        <io.github.panda35064.edifierpods.CouiBounceScrollView
             android:id="@+id/pageHeadset"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -339,7 +339,7 @@
                                 android:textColor="?attr/couiAccent"
                                 android:textSize="11sp" />
 
-                            <!-- Ambient Sound Tuning Subcard -->
+                            <!-- Official 3-Stop Ambient Sound Mode Subcard -->
                             <LinearLayout
                                 android:id="@+id/layoutAmbientSub"
                                 android:layout_width="match_parent"
@@ -352,20 +352,9 @@
                                 android:paddingEnd="14dp"
                                 android:paddingBottom="14dp">
 
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:letterSpacing="0.03"
-                                    android:tag="accent_text"
-                                    android:text="@string/sub_ambient_fine"
-                                    android:textColor="?attr/couiAccent"
-                                    android:textSize="11sp" />
-
                                 <LinearLayout
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="8dp"
                                     android:gravity="center_vertical"
                                     android:orientation="horizontal">
 
@@ -377,11 +366,12 @@
                                         android:tag="accent_icon" />
 
                                     <TextView
+                                        android:id="@+id/tvAncSubTitle"
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
                                         android:fontFamily="sans-serif-medium"
-                                        android:text="@string/pref_asm_level_title"
+                                        android:text="@string/pref_ambient_mode_title"
                                         android:textColor="?attr/couiTextPrimary"
                                         android:textSize="14sp" />
 
@@ -396,89 +386,69 @@
                                         android:paddingEnd="9dp"
                                         android:paddingBottom="3dp"
                                         android:tag="accent_chip"
-                                        android:text="15"
+                                        android:text="@string/ambient_stop_balance"
                                         android:textColor="?attr/couiAccent"
                                         android:textSize="12sp" />
                                 </LinearLayout>
 
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="30dp"
-                                    android:layout_marginTop="2dp"
-                                    android:text="@string/pref_asm_level_hint"
-                                    android:textColor="?attr/couiTextSecondary"
-                                    android:textSize="12sp" />
-
-                                <io.github.nicochanyo.sonypods.CouiPillSeekBar
+                                <io.github.panda35064.edifierpods.CouiPillSeekBar
                                     android:id="@+id/sbAsmLevel"
                                     android:layout_width="match_parent"
                                     android:layout_height="34dp"
-                                    android:layout_marginTop="8dp"
-                                    android:max="19"
-                                    android:progress="14" />
-
-                                <View
-                                    android:layout_width="match_parent"
-                                    android:layout_height="0.5dp"
                                     android:layout_marginTop="10dp"
-                                    android:layout_marginBottom="10dp"
-                                    android:background="?attr/couiDivider" />
+                                    android:max="2"
+                                    android:progress="1"
+                                    android:splitTrack="false" />
 
                                 <LinearLayout
-                                    android:id="@+id/rowVoiceFocus"
+                                    android:id="@+id/layoutAncSubLabels"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:gravity="center_vertical"
-                                    android:orientation="horizontal"
-                                    android:paddingTop="2dp"
-                                    android:paddingBottom="2dp">
+                                    android:layout_marginTop="4dp"
+                                    android:orientation="horizontal">
 
-                                    <ImageView
-                                        android:layout_width="20dp"
-                                        android:layout_height="20dp"
-                                        android:layout_marginEnd="10dp"
-                                        android:src="@drawable/ic_row_voice"
-                                        android:tag="accent_icon" />
-
-                                    <LinearLayout
+                                    <TextView
+                                        android:id="@+id/tvAmbientVoice"
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginEnd="10dp"
                                         android:layout_weight="1"
-                                        android:orientation="vertical">
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        android:gravity="start"
+                                        android:paddingTop="4dp"
+                                        android:paddingBottom="4dp"
+                                        android:text="@string/ambient_stop_voice"
+                                        android:textColor="?attr/couiTextSecondary"
+                                        android:textSize="12sp" />
 
-                                        <TextView
-                                            android:layout_width="wrap_content"
-                                            android:layout_height="wrap_content"
-                                            android:fontFamily="sans-serif-medium"
-                                            android:text="@string/pref_voice_focus_title"
-                                            android:textColor="?attr/couiTextPrimary"
-                                            android:textSize="14sp" />
-
-                                        <TextView
-                                            android:layout_width="wrap_content"
-                                            android:layout_height="wrap_content"
-                                            android:layout_marginTop="2dp"
-                                            android:text="@string/pref_voice_focus_summary"
-                                            android:textColor="?attr/couiTextSecondary"
-                                            android:textSize="12sp" />
-                                    </LinearLayout>
-
-                                    <Switch
-                                        android:id="@+id/swVoiceFocus"
-                                        android:layout_width="wrap_content"
+                                    <TextView
+                                        android:id="@+id/tvAmbientBalance"
+                                        android:layout_width="0dp"
                                         android:layout_height="wrap_content"
-                                        android:background="@null"
-                                        android:clickable="false"
-                                        android:focusable="false"
-                                        android:showText="false"
-                                        android:splitTrack="false"
-                                        android:switchMinWidth="44dp"
-                                        android:thumb="@drawable/coui_switch_thumb"
-                                        android:track="@drawable/coui_switch_track" />
+                                        android:layout_weight="1"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        android:gravity="center"
+                                        android:paddingTop="4dp"
+                                        android:paddingBottom="4dp"
+                                        android:text="@string/ambient_stop_balance"
+                                        android:textColor="?attr/couiTextPrimary"
+                                        android:textSize="12sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tvAmbientBg"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        android:gravity="end"
+                                        android:paddingTop="4dp"
+                                        android:paddingBottom="4dp"
+                                        android:text="@string/ambient_stop_bg"
+                                        android:textColor="?attr/couiTextSecondary"
+                                        android:textSize="12sp" />
                                 </LinearLayout>
                             </LinearLayout>
 
@@ -691,6 +661,51 @@
                                         android:text="@string/sc_status_offline"
                                         android:textColor="?attr/couiAccent"
                                         android:textSize="12sp" />
+
+                                    <ImageView
+                                        android:layout_width="16dp"
+                                        android:layout_height="16dp"
+                                        android:src="@drawable/ic_coui_chevron" />
+                                </LinearLayout>
+
+                                <View
+                                    android:id="@+id/divScPowerOff"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="0.5dp"
+                                    android:layout_marginStart="46dp"
+                                    android:background="?attr/couiDivider"
+                                    android:visibility="gone" />
+
+                                <LinearLayout
+                                    android:id="@+id/rowScPowerOff"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:background="@drawable/bg_coui_item_ripple"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal"
+                                    android:paddingStart="14dp"
+                                    android:paddingTop="13dp"
+                                    android:paddingEnd="14dp"
+                                    android:paddingBottom="13dp"
+                                    android:visibility="gone">
+
+                                    <ImageView
+                                        android:layout_width="21dp"
+                                        android:layout_height="21dp"
+                                        android:layout_marginEnd="12dp"
+                                        android:src="@drawable/ic_row_battery"
+                                        android:tag="accent_icon" />
+
+                                    <TextView
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:fontFamily="sans-serif-medium"
+                                        android:text="@string/sc_power_off_now_title"
+                                        android:textColor="?attr/couiTextPrimary"
+                                        android:textSize="14.5sp" />
 
                                     <ImageView
                                         android:layout_width="16dp"
@@ -1160,12 +1175,13 @@
                         android:text="@string/btn_apply_defaults"
                         android:textAllCaps="false"
                         android:textColor="?attr/couiTextPrimary"
-                        android:textSize="14sp" />
+                        android:textSize="14sp"
+                        android:visibility="gone" />
                 </LinearLayout>
-            </io.github.nicochanyo.sonypods.CouiBounceScrollView>
+            </io.github.panda35064.edifierpods.CouiBounceScrollView>
 
             <!-- ==================== TAB 1: COLOROS INTEGRATION ==================== -->
-            <io.github.nicochanyo.sonypods.CouiBounceScrollView
+            <io.github.panda35064.edifierpods.CouiBounceScrollView
                 android:id="@+id/pageIntegration"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -2269,10 +2285,10 @@
                             android:textSize="15sp" />
                     </LinearLayout>
                 </LinearLayout>
-            </io.github.nicochanyo.sonypods.CouiBounceScrollView>
+            </io.github.panda35064.edifierpods.CouiBounceScrollView>
 
             <!-- ==================== TAB 2: ABOUT ==================== -->
-            <io.github.nicochanyo.sonypods.CouiBounceScrollView
+            <io.github.panda35064.edifierpods.CouiBounceScrollView
                 android:id="@+id/pageAbout"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -3189,6 +3205,64 @@
                         android:orientation="vertical">
 
                         <LinearLayout
+                            android:id="@+id/rowAboutDeveloper"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_coui_item_ripple"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="18dp"
+                            android:paddingTop="15dp"
+                            android:paddingEnd="18dp"
+                            android:paddingBottom="15dp">
+
+                            <ImageView
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:layout_marginEnd="14dp"
+                                android:src="@drawable/ic_row_author"
+                                android:tag="accent_icon" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="10dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:text="@string/about_developer_title"
+                                    android:textColor="?attr/couiTextPrimary"
+                                    android:textSize="15sp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/about_developer_summary"
+                                    android:textColor="?attr/couiTextSecondary"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:src="@drawable/ic_coui_chevron" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:layout_marginStart="54dp"
+                            android:layout_marginEnd="18dp"
+                            android:background="?attr/couiDivider" />
+
+                        <LinearLayout
                             android:id="@+id/rowAboutAuthor"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -3229,6 +3303,64 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="@string/about_author_summary"
+                                    android:textColor="?attr/couiTextSecondary"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:src="@drawable/ic_coui_chevron" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:layout_marginStart="54dp"
+                            android:layout_marginEnd="18dp"
+                            android:background="?attr/couiDivider" />
+
+                        <LinearLayout
+                            android:id="@+id/rowCreditSonyPodsColorOs"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_coui_item_ripple"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="18dp"
+                            android:paddingTop="15dp"
+                            android:paddingEnd="18dp"
+                            android:paddingBottom="15dp">
+
+                            <ImageView
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:layout_marginEnd="14dp"
+                                android:src="@drawable/ic_row_author"
+                                android:tag="accent_icon" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="10dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:text="@string/credit_sonypods_coloros_title"
+                                    android:textColor="?attr/couiTextPrimary"
+                                    android:textSize="15sp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/credit_sonypods_coloros_summary"
                                     android:textColor="?attr/couiTextSecondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -3356,11 +3488,11 @@
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
-            </io.github.nicochanyo.sonypods.CouiBounceScrollView>
+            </io.github.panda35064.edifierpods.CouiBounceScrollView>
     </FrameLayout>
 
     <!-- Progressive Gradient Blur Top Header Overlay -->
-    <io.github.nicochanyo.sonypods.TopGradientBlurView
+    <io.github.panda35064.edifierpods.TopGradientBlurView
         android:id="@+id/vTopHeaderBlur"
         android:layout_width="match_parent"
         android:layout_height="128dp"
@@ -3392,10 +3524,10 @@
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="true"
-            android:maxLines="1"
+            android:lineSpacingMultiplier="1.06"
+            android:maxLines="2"
             android:paddingTop="2dp"
             android:paddingBottom="2dp"
-            android:singleLine="true"
             android:text="@string/page_title_headset"
             android:textColor="?attr/couiTextPrimary"
             android:textSize="30sp"
@@ -3558,4 +3690,4 @@
             </LinearLayout>
         </FrameLayout>
     </FrameLayout>
-</io.github.nicochanyo.sonypods.ProgressiveBlurFrameLayout>
+</io.github.panda35064.edifierpods.ProgressiveBlurFrameLayout>

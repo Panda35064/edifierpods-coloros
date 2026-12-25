@@ -22,8 +22,8 @@ function Write-Warn([string]$Message) {
     Write-Host "  [!] $Message" -ForegroundColor Yellow
 }
 
-$srcRepo = 'nicochanyo/sonypods-coloros'
-$lspRepo = 'Xposed-Modules-Repo/io.github.nicochanyo.sonypods'
+$srcRepo = 'Panda35064/edifierpods-coloros'
+$lspRepo = 'Xposed-Modules-Repo/io.github.panda35064.edifierpods'
 
 # 1. Parse versionCode and versionName from AndroidManifest.xml
 Write-Step "讀取 AndroidManifest.xml 版本資訊"
@@ -48,7 +48,7 @@ Write-Ok "原始碼倉庫 Tag: $sourceTag | LSPosed 倉庫 Tag: $lspTag"
 
 # 2. Ensure build.ps1 output filename matches current versionName and build APK if needed
 $outDir = Join-Path $PSScriptRoot 'out'
-$apkFileName = "SonyPods-ColorOS-$versionName.apk"
+$apkFileName = "EdifierPods-ColorOS-$versionName.apk"
 $apkPath = Join-Path $outDir $apkFileName
 $aapt2 = Join-Path $PSScriptRoot 'tools\aapt2\aapt2.exe'
 
@@ -211,7 +211,7 @@ function Sync-GitHubFile {
     $headers = @{
         'Authorization'        = "Bearer $Token"
         'Accept'               = 'application/vnd.github+json'
-        'User-Agent'           = 'sonypods-coloros-publisher'
+        'User-Agent'           = 'edifierpods-coloros-publisher'
         'X-GitHub-Api-Version' = '2022-11-28'
     }
 
@@ -266,7 +266,7 @@ function Publish-GitHubRelease {
     $headers = @{
         'Authorization'        = "Bearer $Token"
         'Accept'               = 'application/vnd.github+json'
-        'User-Agent'           = 'sonypods-coloros-publisher'
+        'User-Agent'           = 'edifierpods-coloros-publisher'
         'X-GitHub-Api-Version' = '2022-11-28'
     }
 
@@ -367,7 +367,7 @@ if (-not $SkipLspRelease) {
     }
 }
 
-# 8. Publish Release + APK to Source Repository (nicochanyo/sonypods-coloros)
+# 8. Publish Release + APK to Source Repository (Panda35064/edifierpods-coloros)
 if (-not $SkipSourceRelease) {
     Write-Step "發布 APK 至原始碼倉庫 Release ($srcRepo)"
     if ($ghToken) {

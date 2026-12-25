@@ -1,5 +1,6 @@
 # Signing keys (NEVER commit)
 release.jks
+debug.keystore
 keystore.properties
 *.jks
 *.keystore
@@ -7,8 +8,7 @@ keystore.properties
 # Build & signing artifacts
 build/
 out/
-compile-stubs/
-tools/
+oss-resources/
 
 # IDE & OS metadata
 .idea/

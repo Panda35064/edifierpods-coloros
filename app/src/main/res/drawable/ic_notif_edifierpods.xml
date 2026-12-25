@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Official Edifier 3-stroke graphic logo (traced 1:1, no text, no headphone) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.84,2.00L11.14,2.31L10.71,2.80L5.76,13.53L5.44,14.92L5.44,16.48L5.71,17.71L6.26,18.26L6.91,18.22L7.35,17.76L13.67,4.14L13.73,3.29L13.36,2.54L12.64,2.05Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.09,8.74L13.39,9.07L12.95,9.61L8.29,19.64L8.33,20.87L9.27,21.75L10.39,21.74L11.20,21.09L15.94,10.90L15.99,9.99L15.60,9.24L14.90,8.79Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.88,14.87L15.81,15.34L15.10,16.58L13.11,20.93L13.16,21.46L13.61,21.89L14.57,21.85L16.13,20.93L17.25,19.78L18.08,18.41L18.51,17.07L18.45,15.89L17.84,15.13Z" />
+</vector>

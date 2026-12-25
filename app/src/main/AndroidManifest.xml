@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.nicochanyo.sonypods"
-    android:versionCode="1006"
-    android:versionName="1.0.6">
+    package="io.github.panda35064.edifierpods"
+    android:versionCode="1007"
+    android:versionName="1.0.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -22,6 +22,7 @@
         <package android:name="com.oplus.ota" />
         <package android:name="com.oplus.melody" />
         <package android:name="com.android.settings" />
+        <package android:name="com.edifier.edifierconnect" />
     </queries>
 
     <application
@@ -30,7 +31,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:theme="@style/Theme.CouiSonyPods">
+        android:theme="@style/Theme.CouiEdifierPods">
 
         <activity
             android:name=".MainActivity"
@@ -50,30 +51,30 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:launchMode="singleTop"
-            android:taskAffinity="io.github.nicochanyo.sonypods.themeapply"
-            android:theme="@style/Theme.CouiSonyPods.TransparentTrampoline">
+            android:taskAffinity="io.github.panda35064.edifierpods.themeapply"
+            android:theme="@style/Theme.CouiEdifierPods.TransparentTrampoline">
             <intent-filter>
-                <action android:name="sonypods.coloros.action.APPLY_POPUP_THEME" />
+                <action android:name="edifierpods.coloros.action.APPLY_POPUP_THEME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
         <provider
-            android:name=".SonyAssetProvider"
-            android:authorities="io.github.nicochanyo.sonypods.assets"
+            android:name=".EdifierAssetProvider"
+            android:authorities="io.github.panda35064.edifierpods.assets"
             android:exported="true"
             android:grantUriPermissions="true" />
 
         <provider
             android:name="io.github.libxposed.service.XposedProvider"
-            android:authorities="io.github.nicochanyo.sonypods.XposedService"
+            android:authorities="io.github.panda35064.edifierpods.XposedService"
             android:exported="true" />
 
         <receiver
             android:name=".PopupThemeReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="sonypods.coloros.action.APPLY_POPUP_THEME" />
+                <action android:name="edifierpods.coloros.action.APPLY_POPUP_THEME" />
             </intent-filter>
         </receiver>
 

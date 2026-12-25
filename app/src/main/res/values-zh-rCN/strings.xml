@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SonyPods ColorOS</string>
-    <string name="xposed_description">为 ColorOS 系统整合 Sony 耳机电量、降噪、开盖弹窗与音量条控制</string>
+    <string name="app_name">EDIFIERPods ColorOS</string>
+    <string name="xposed_description">为 ColorOS 系统整合 漫步者耳机电量、降噪、开盖弹窗与音量条控制</string>
 
     <!-- Bottom Navigation & Header -->
     <string name="nav_headset">耳机</string>
@@ -17,7 +17,7 @@
     <string name="quick_menu_switch_classic">切换为经典界面</string>
     <string name="quick_menu_toggle_monet">切换动态取色</string>
 
-    <string name="page_title_headset">SonyPods ColorOS</string>
+    <string name="page_title_headset">EDIFIERPods ColorOS</string>
     <string name="page_subtitle_headset">电量状态与附加功能</string>
     <string name="page_headset_sub_v2">实时电量、环境音微调与图标设置</string>
     <string name="page_title_integration">系统整合</string>
@@ -28,18 +28,18 @@
     <!-- Top Status Card -->
     <string name="status_title_active">模块已启用</string>
     <string name="status_title_inactive">模块未启用</string>
-    <string name="status_sub_active">v1.0.5 · API 102</string>
+    <string name="status_sub_active">v1.0.0 · API 102</string>
     <string name="status_sub_inactive">请在 LSPosed 勾选作用域并重启蓝牙</string>
     <string name="badge_api_102">API 102</string>
 
-    <string name="chip_version">v1.0.5</string>
+    <string name="chip_version">v1.0.0</string>
     <string name="chip_coloros">ColorOS 16/17</string>
     <string name="chip_lsposed">API 102</string>
 
     <!-- Tab 0: Live Headset Control -->
     <string name="section_live_headset">当前设备</string>
-    <string name="headset_disconnected_title">未连接 Sony 耳机</string>
-    <string name="headset_disconnected_sub">连接支持的 Sony 耳机后将显示状态</string>
+    <string name="headset_disconnected_title">未连接 漫步者耳机</string>
+    <string name="headset_disconnected_sub">连接支持的 漫步者耳机后将显示状态</string>
     <string name="badge_proto_none">未连接</string>
 
     <string name="battery_left">左耳</string>
@@ -55,27 +55,38 @@
     <string name="mode_ambient">环境音</string>
     <string name="mode_off">关闭</string>
 
-    <string name="sub_ambient_fine">环境音设置</string>
-    <string name="pref_asm_level_title">通透强度</string>
-    <string name="pref_asm_level_hint">可调范围 1 ~ 20，数值越大收音越清晰</string>
+    <string name="sub_ambient_fine">环境声</string>
+    <string name="pref_ambient_mode_title">环境声模式</string>
+    <string name="pref_anc_submode_title">降噪档位</string>
+    <string name="pref_ambient_gain_title">环境声增益</string>
+    <string name="ambient_stop_voice">突出人声</string>
+    <string name="ambient_stop_balance">平衡</string>
+    <string name="ambient_stop_bg">突出背景声</string>
+    <string name="pref_asm_level_title">环境声</string>
+    <string name="pref_asm_level_hint">突出人声 / 平衡 / 突出背景声</string>
     <string name="pref_voice_focus_title">专注语音</string>
     <string name="pref_voice_focus_summary">开启环境音时强化人声并降低背景噪音</string>
 
     <string name="section_extra_params">附加功能（二级分类）</string>
-    <string name="pref_speak_to_chat_title">说话时自动暂停</string>
-    <string name="pref_speak_to_chat_summary">开口说话时自动切为环境音并暂停播放</string>
-    <string name="pref_dsee_title">DSEE 音质还原</string>
-    <string name="pref_dsee_summary">实时补偿压缩音源的高频细节</string>
+    <string name="pref_speak_to_chat_title">空间音效</string>
+    <string name="pref_speak_to_chat_summary">开启沉浸立体声场</string>
+    <string name="pref_dsee_title">防风噪</string>
+    <string name="pref_dsee_summary">抑制户外风声干扰</string>
     <string name="sc_cat_sound_title">声音与降噪</string>
-    <string name="sc_cat_sound_summary">环境音、均衡器与音质增强</string>
+    <string name="sc_cat_sound_summary">降噪、环境声、空间音效与均衡器</string>
     <string name="sc_cat_interaction_title">触控与智能交互</string>
-    <string name="sc_cat_interaction_summary">触控操作、智能免摘与佩戴</string>
-    <string name="sc_cat_connection_title">连接与多设备</string>
-    <string name="sc_cat_connection_summary">双设备连接与音频编码质量</string>
-    <string name="sc_cat_power_title">自动关机</string>
-    <string name="sc_cat_power_summary">闲置或摘下后自动关闭电源</string>
+    <string name="sc_cat_interaction_summary">操控图示、空间音效与佩戴</string>
+    <string name="sc_cat_connection_title">连接与音质</string>
+    <string name="sc_cat_connection_summary">蓝牙编码、LDAC 采样率与双设备连接</string>
+    <string name="sc_power_off_now_title">立即关机</string>
+    <string name="sc_cat_power_title">电源与设备</string>
+    <string name="sc_cat_power_summary">定时关机、省电与设备信息</string>
+    <string name="dialog_power_off_title">关闭耳机电源</string>
+    <string name="dialog_power_off_msg">确定要将耳机关机吗？</string>
+    <string name="btn_power_off_confirm">关机</string>
+    <string name="toast_power_off_sent">已发送关机指令</string>
     <string name="sc_status_offline">未连接</string>
-    <string name="toast_headset_not_connected">请先连接 Sony 耳机</string>
+    <string name="toast_headset_not_connected">请先连接 漫步者耳机</string>
 
     <string name="section_control_prefs">切换与接管</string>
     <string name="pref_cycle_mode_title">模式循环顺序</string>
@@ -84,7 +95,7 @@
     <string name="cycle_mode_2way">降噪 ⇄ 环境音</string>
     <string name="dialog_cycle_mode_title">选择切换顺序</string>
 
-    <string name="pref_handover_title">Sound Connect 自动让位</string>
+    <string name="pref_handover_title">Edifier Connect 自动让位</string>
     <string name="pref_handover_summary">打开官方 App 时暂时释放连接，离开后自动恢复</string>
 
     <string name="btn_apply_defaults">应用环境音默认值</string>
@@ -93,7 +104,7 @@
 
     <!-- Tab 0: Artwork -->
     <string name="section_artwork">设备图标</string>
-    <string name="pref_sync_catalog_title">更新 Sony 图标库</string>
+    <string name="pref_sync_catalog_title">更新 漫步者 (Edifier) 图标库</string>
     <string name="pref_sync_catalog_sub_empty">尚未更新，目前使用内置矢量图标</string>
     <string name="pref_sync_catalog_sub_count">已缓存 %1$d 款耳机图标</string>
     <string name="pref_custom_artwork_title">选择自定义 PNG 图标</string>
@@ -104,22 +115,28 @@
     <string name="pref_model_override_title">手动指定型号</string>
     <string name="model_override_auto">自动识别</string>
     <string name="dialog_model_override_title">指定耳机型号</string>
-    <string name="dialog_model_override_hint">留空自动识别（如 WF-1000XM4）</string>
+    <string name="dialog_model_override_hint">搜索或手动输入漫步者型号（留空自动）</string>
+    <string name="model_cat_all">全部</string>
+    <string name="model_cat_overear">头戴式</string>
+    <string name="model_cat_tws">真无线入耳</string>
+    <string name="model_cat_open">开放式 / 耳夹</string>
+    <string name="model_cat_gaming">HECATE 电竞</string>
+    <string name="model_cat_speaker">音箱与桌面</string>
 
     <!-- Tab 1: ColorOS System Integration -->
     <string name="section_bt_bridge">蓝牙整合</string>
     <string name="pref_bridge_enabled_title">系统状态同步</string>
     <string name="pref_bridge_v2_summary">实时同步左右耳与充电盒电量、佩戴与降噪状态</string>
     <string name="pref_vendor_bypass_title">解锁原生耳机支持</string>
-    <string name="pref_vendor_bypass_summary">解除厂商白名单限制，让蓝牙设置识别 Sony 耳机</string>
+    <string name="pref_vendor_bypass_summary">解除厂商白名单限制，让蓝牙设置识别 漫步者耳机</string>
     <string name="pref_suppress_pairing_title">屏蔽系统默认配对弹窗</string>
     <string name="pref_suppress_pairing_summary">隐藏 Android 快速配对与系统快速连接提示</string>
 
     <string name="section_settings_ui">界面与弹窗</string>
     <string name="pref_mydevices_panel_title">系统耳机详情页</string>
     <string name="pref_mydevices_v2_summary">整合蓝牙详情页、设备空间与快捷功能卡片</string>
-    <string name="pref_native_artwork_title">应用 Sony 专属图标</string>
-    <string name="pref_native_artwork_summary">在弹窗、详情页、流体云与音频切换器显示 Sony 图标</string>
+    <string name="pref_native_artwork_title">应用 漫步者 (Edifier) 专属图标</string>
+    <string name="pref_native_artwork_summary">在弹窗、详情页、流体云与音频切换器显示 漫步者 (Edifier) 图标</string>
     <string name="pref_melody_channel_title">OPPO 欢律直连通道</string>
     <string name="pref_melody_channel_summary">通过欢律服务接管音量条降噪面板与音频切换图标</string>
     <string name="pref_open_popup_title">开盖自动弹窗</string>
@@ -163,10 +180,10 @@
     <string name="scope_pkg_accessory">配件服务 (com.heytap.accessory)</string>
     <string name="scope_pkg_settings">系统设置 (com.android.settings)</string>
     <string name="scope_pkg_systemui">系统界面 (com.android.systemui · 将重载界面)</string>
-    <string name="scope_pkg_soundconnect">Sony Sound Connect (com.sony.songpal.mdr)</string>
+    <string name="scope_pkg_soundconnect">Edifier Connect (com.edifier.edifierconnect)</string>
 
     <!-- Tab 2: About & Environment -->
-    <string name="about_hero_desc">在 ColorOS 上为 Sony 耳机补齐原生电量、降噪控制、音量条切换、流体云与开盖弹窗体验。</string>
+    <string name="about_hero_desc">在 ColorOS 上为 漫步者耳机补齐原生电量、降噪控制、音量条切换、流体云与开盖弹窗体验。</string>
     <string name="about_free_notice">免费开源 · LibXposed API 102</string>
 
     <string name="section_environment">运行环境</string>
@@ -179,7 +196,7 @@
     <string name="about_scope_title">建议作用域</string>
     <string name="about_scope_summary_fmt">%1$d 项系统组件</string>
     <string name="about_status_sub_active_fmt">LSPosed 远程同步 · v%1$s</string>
-    <string name="about_scope_value">com.android.bluetooth, com.heytap.mydevices, com.oplus.wirelesssettings, com.oplus.melody, com.android.settings, com.android.systemui, com.heytap.accessory, com.sony.songpal.mdr</string>
+    <string name="about_scope_value">com.android.bluetooth, com.heytap.mydevices, com.oplus.wirelesssettings, com.oplus.melody, com.android.settings, com.android.systemui, com.heytap.accessory, com.edifier.edifierconnect</string>
 
     <string name="section_appearance">外观与语言</string>
     <string name="about_ui_style_title">界面风格</string>
@@ -231,20 +248,8 @@
     <string name="btn_update_download">下载更新 APK</string>
     <string name="btn_update_open_repo">打开仓库页面</string>
     <string name="dialog_changelog_title">更新日志</string>
-    <string name="changelog_v106_title">v1.0.6</string>
-    <string name="changelog_v106_body" formatted="false">• 修复公共场合误弹他人 Sony 耳机配对弹窗：收紧近距离 RSSI 门槛、严格区分 V1／V2 协议配对模式与非配对 Fast Pair 广播，并修正跨 RPA 误关联与关闭冷却重置\n• 修复配对模式 BLE 检测延迟与弹窗重复弹出，并优化欢律主题页对原版 OPPO 耳机弹窗的隔离防护</string>
-    <string name="changelog_v105_title">v1.0.5</string>
-    <string name="changelog_v105_body" formatted="false">• 新增开盖弹窗主题：整合欢律个性化主题与自定义装扮，亦支持本地图片／视频背景叠加 Sony 耳机图标\n• 优化动效与辨识度：对齐官方视频播放与自动关闭时序，支持深浅色切换及电量文字平滑变色过渡\n• 完善主题商店体验：实时同步下载进度与「使用中」标签，标注耳机提示音不支持，并修复无网络提示与弹窗回退问题</string>
-    <string name="changelog_v104_title">v1.0.4</string>
-    <string name="changelog_v104_body" formatted="false">• 大幅优化蓝牙扫描省电策略：改为三段式自动降频与单频低功耗待机，兼顾开盖秒弹速度并显著降低待机耗电\n• 优化耳机连接后的后台轮询机制，消除线程高频空转并拉长熄屏轮询间隔\n• 精简非调试模式下的后台日志输出，进一步减少系统唤醒</string>
-    <string name="changelog_v103_title">v1.0.3</string>
-    <string name="changelog_v103_body" formatted="false">• 新增 ColorOS 17 Living Flow 光影新界面并保留经典界面实时切换，按系统版本自动默认（ColorOS 17 默认 Living Flow，16 及以下默认经典），完整兼容 ColorOS 15 ~ 17\n• 优化 ColorOS 17 锚点弹出菜单、毛玻璃返回键、更新说明页与深色模式视觉体验\n• 修复 WF-1000XM3 等 Tandem V1 耳机连接后自动关机问题（修正协议版本判断并拦截误发关机指令），完整适配 V1 降噪／环境音、DSEE HX、连接质量、佩戴自动暂停、自动关机、触控分配与均衡器\n• 大幅优化配对与已配对开盖弹窗速度：修复 BLE 硬件 APCF ScanFilter 与 ColorOS 扫描限频、新增跨 RPA 关联及后台预扫描\n• 优先查询耳机电量并缩短连接等待、RFCOMM 重连退避与双耳电量同步延迟，状态广播改为后台异步发送\n• 弹窗图标全面异步加载并加入内存缓存，消除主线程卡顿与未连接状态无效轮询</string>
-    <string name="changelog_v102_title">v1.0.2</string>
-    <string name="changelog_v102_body" formatted="false">• 修复控制中心卡片与小组件电量及图标：改按耳机最低电量显示并保留左右耳电量，不再误显示充电盒\n• 优化控制中心展开面板二、三级标题渐层模糊，跟随系统动态底色显示\n• 新增更新后首次打开自动弹出更新日志</string>
-    <string name="changelog_v101_title">v1.0.1</string>
-    <string name="changelog_v101_body" formatted="false">• 深度适配 Sony Sound Connect 核心功能：完整整合「声音与降噪」、「触控与智能交互」、「连接与多设备」、「自动关机」四大高级控制分页\n• 新增 6 频段自定义均衡器（400Hz ~ 16kHz + Clear Bass 低音增强）与官方预设曲线联动，支持实时拖拽调音与一键还原预设\n• 新增左／右耳触控传感器功能自定义、智能免摘（Speak-to-Chat 灵敏度与自动恢复时间）、佩戴检测、自动关机条件、语音提示与多点连接（已配对设备实时切换连接／断开）\n• 新增音量控制展开面板「对话感知（智能免摘）」快捷开关按钮，并修复控制中心耳机卡片离线／连接状态图标反色问题\n• 全面重构 ColorOS 17 原生级 UI 与交互体验：系统详情页与控制中心展开面板无缝进入二／三级滑动页面，配备顶部渐层高斯模糊标题栏、原生级页面切换动画与防误触手势判定\n• 新增 App 主页滑动收起大标题、全界面列表与底部弹窗上下越界弹性阻尼回弹效果，以及 ColorOS 17 悬浮底部卡片与锚点弹出菜单\n• 强化 Sony Tandem RFCOMM 通信稳定性（新增线程安全写入锁与动态 GS 参数槽位解析）并修复远端更新日志排版解析问题</string>
     <string name="changelog_v100_title">v1.0.0</string>
-    <string name="changelog_v100_body" formatted="false">• 完整整合 ColorOS 16/17 原生耳机管线、设备空间与流体云状态胶囊\n• 支持 Sony Tandem V1/V2 双耳与充电盒实时电量、双耳异步出盒同步与热更新\n• 支持原生控制中心、音量条与详情页切换降噪／环境音／关闭、通透强度（1~20）、关注语音、智能免摘、DSEE 与 LDAC/AAC 编码切换\n• 支持 BLE 高速配对模式检测弹窗、屏蔽原生配对框及 Sound Connect 自动让位\n• 内置 Sony 官方透明图标库与从 LSPosed 模块仓库检查更新功能</string>
+    <string name="changelog_v100_body" formatted="false">• 首次发布 EDIFIERPods ColorOS v1.0.0 正式版，基于漫步者官方协议深度适配 EDIFIER Fit900NB Turbo，内置 359 款官方机型图标与 21 个产品系列资料，支持按能力位图动态展开多型号功能\n• 深度整合 ColorOS 原生耳机弹窗、一／二级详情页、流体云胶囊、控制中心电量与音量面板降噪控制，并与原版 SonyPods-ColorOS 完整隔离共存；对接 OPPO 欢律系统级空间音频设置页\n• 按 COUI 17 Living Flow 视觉规范重塑设置页与跨窗口毛玻璃下拉菜单、悬浮确认弹窗（含红色通透材质关机按钮）、平滑胶囊滑块与深浅色官方操控图示，一级面板精简保留快捷档位与头戴式「立即关机」\n• 支持降噪／环境声多档位与三段滑档、独立「开启耳机 LDAC 协议」开关与条件显示 LDAC 采样率（96kHz／44.1·48kHz）、蓝牙编码切换；适配发烧友 4 段参量自定义 EQ（仅开启发烧友模式时显示）\n• 同步官方 OUI 校验与 RSSI 阈值优化防误弹窗策略，并完善官方 Edifier Connect 自动让位、后台连接释放、分类手动指定型号与跨进程调试日志</string>
     <string name="about_debug_mode_title">详细调试日志</string>
     <string name="about_debug_mode_summary">在系统日志记录协议与 Hook 详细信息</string>
     <string name="about_view_logs_title">查看模块状态快照</string>
@@ -253,8 +258,12 @@
     <string name="about_reset_all_summary">将模块与整合配置恢复为默认值</string>
 
     <string name="section_credits">作者与致谢</string>
-    <string name="about_author_title">作者：o永夜o (@nicochanyo)</string>
-    <string name="about_author_summary">模块制作与 ColorOS 系统整合 · 前往酷安主页</string>
+    <string name="about_author_title">原作者：o永夜o (@nicochanyo)</string>
+    <string name="about_author_summary">原项目作者与 ColorOS 系统整合 · 前往酷安主页</string>
+    <string name="about_developer_title">维护者：Panda君 (@Panda35064)</string>
+    <string name="about_developer_summary">漫步者协议适配与 ColorOS 共存版本 · 前往 GitHub 仓库</string>
+    <string name="credit_sonypods_coloros_title">nicochanyo / sonypods-coloros</string>
+    <string name="credit_sonypods_coloros_summary">上游 ColorOS 界面与系统 Hook 基础架构</string>
     <string name="credit_sonypods_title">Mercury000 / SonyPods</string>
     <string name="credit_sonypods_summary">参考 Sony 耳机通信与指令定义</string>
     <string name="credit_huaweipods_title">ByteJuno / HuaweiPods-ColorOS</string>
@@ -279,8 +288,8 @@
     <string name="diag_key_anc_mode">当前降噪模式</string>
     <string name="diag_key_smart">环境音与智能功能</string>
     <string name="diag_key_voice_focus">关注语音</string>
-    <string name="diag_key_speak_chat">智能免摘</string>
-    <string name="diag_key_dsee">DSEE 还原</string>
+    <string name="diag_key_speak_chat">空间音效</string>
+    <string name="diag_key_dsee">防风噪 还原</string>
     <string name="diag_state_on">开启</string>
     <string name="diag_state_off">关闭</string>
     <string name="diag_logs_section">进程调试日志</string>
@@ -288,7 +297,7 @@
     <string name="about_module_status_title">模块状态</string>
     <string name="about_hero_new_ver_fmt">发现新版本 %1$s</string>
     <string name="toast_copied">已复制到剪贴板</string>
-    <string name="dialog_model_override_sub">输入型号名称或点击常用机型，留空则自动识别</string>
+    <string name="dialog_model_override_sub">按分类筛选、搜索或手动输入漫步者型号，留空则自动识别</string>
     <string name="dialog_restart_custom_sub">勾选要通过 Root 重载的系统组件</string>
     <string name="dialog_reset_all_title">重置全部设置？</string>
     <string name="dialog_reset_all_msg">所有整合开关与耳机偏好将恢复默认值。</string>
@@ -300,7 +309,7 @@
     <string name="toast_restarting_scopes">正在重启作用域…</string>
     <string name="toast_restart_done">重启完成</string>
     <string name="toast_restart_failed">重启失败：%1$s</string>
-    <string name="toast_syncing_catalog">正在更新 Sony 图标库…</string>
+    <string name="toast_syncing_catalog">正在更新 漫步者 (Edifier) 图标库…</string>
     <string name="toast_sync_ok">已更新 %1$d 款耳机图标</string>
     <string name="toast_sync_failed">更新失败：%1$s</string>
     <string name="toast_custom_art_saved">已应用自定义图标（清除缓存并重启后生效）</string>

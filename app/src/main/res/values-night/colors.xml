@@ -14,9 +14,9 @@
     <color name="coui_text_primary">#F2F2F7</color>
     <color name="coui_text_secondary">#8E8E93</color>
     <color name="coui_text_tertiary">#636366</color>
-    <color name="coui_accent">#3B82FF</color>
+    <color name="coui_accent">#38BDF8</color>
     <color name="coui_accent_pressed">#2B6CE6</color>
-    <color name="coui_accent_tonal">#2E3B82FF</color>
+    <color name="coui_accent_tonal">#2E38BDF8</color>
     <color name="coui_btn_secondary_bg">#2C2C2E</color>
     <color name="coui_btn_secondary_pressed">#3A3A3C</color>
     <color name="coui_divider">#1AFFFFFF</color>

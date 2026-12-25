@@ -6,7 +6,7 @@ cd /d "%~dp0"
 echo ========================================================
 echo   SonyPods ColorOS - 自動化編譯與上傳腳本
 echo   1. 自動檢查/編譯最新簽名 APK
-echo   2. 自動提交並推送原始碼至 nicochanyo/sonypods-coloros
+echo   2. 自動提交並推送原始碼至 Panda35064/edifierpods-coloros
 echo   3. 自動建立 Release 並上傳 APK 至 LSPosed 倉庫與原始碼倉庫
 echo ========================================================
 echo.
