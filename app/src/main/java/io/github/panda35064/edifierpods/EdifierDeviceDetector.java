@@ -2,6 +2,7 @@ package io.github.panda35064.edifierpods;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.content.Context;
 import android.os.Build;
 import android.os.ParcelUuid;
 
@@ -9,6 +10,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -181,6 +184,7 @@ public final class EdifierDeviceDetector {
     private static volatile Map<String, CatalogProduct> sByCompactName;
     private static volatile Map<String, CatalogProduct> sBySearchUuid;
     private static volatile Map<String, CatalogProduct> sByServiceUuid;
+    private static volatile boolean sOverlayChecked;
     private static final Set<String> KNOWN_EDIFIER_MACS = ConcurrentHashMap.newKeySet();
     private static final Object CATALOG_LOCK = new Object();
 
@@ -230,6 +234,120 @@ public final class EdifierDeviceDetector {
         return sCatalog != null ? sCatalog : Collections.emptyList();
     }
 
+    public static List<CatalogProduct> getCatalog(Context ctx) {
+        if (ctx != null && !sOverlayChecked) {
+            reloadCatalog(ctx);
+        } else {
+            ensureCatalogLoaded();
+        }
+        return sCatalog != null ? sCatalog : Collections.emptyList();
+    }
+
+    public static void reloadCatalog(Context ctx) {
+        String raw = readCatalogJson(ctx);
+        if (raw == null || raw.isEmpty()) {
+            ensureCatalogLoaded();
+            return;
+        }
+        List<CatalogProduct> list = new ArrayList<>();
+        Map<String, CatalogProduct> byName = new HashMap<>();
+        Map<String, CatalogProduct> bySearch = new HashMap<>();
+        Map<String, CatalogProduct> byService = new HashMap<>();
+        if (!parseCatalogInto(raw, list, byName, bySearch, byService) || list.isEmpty()) {
+            ensureCatalogLoaded();
+            return;
+        }
+        synchronized (CATALOG_LOCK) {
+            sCatalog = list;
+            sByCompactName = byName;
+            sBySearchUuid = bySearch;
+            sByServiceUuid = byService;
+            if (ctx != null) {
+                sOverlayChecked = true;
+            }
+        }
+        XposedCompat.debug("Catalog loaded: " + list.size() + " models (ctx="
+                + (ctx != null ? ctx.getPackageName() : "none") + ")");
+    }
+
+    private static String readCatalogJson(Context ctx) {
+        if (ctx != null) {
+            if (ConfigStore.PKG_NAME.equals(ctx.getPackageName())) {
+                try {
+                    File f = EdifierModelImageManager.getCatalogFile(ctx);
+                    if (f != null && f.exists() && f.length() > 0) {
+                        try (FileInputStream fis = new FileInputStream(f)) {
+                            String s = readStreamUtf8(fis);
+                            if (!s.isEmpty()) return s;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            } else {
+                try (InputStream is = ctx.getContentResolver().openInputStream(
+                        EdifierAssetProvider.buildCatalogUri("products"))) {
+                    if (is != null) {
+                        String s = readStreamUtf8(is);
+                        if (!s.isEmpty()) return s;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        try (InputStream is = EdifierDeviceDetector.class.getResourceAsStream("/edifier_official_catalog.json")) {
+            if (is != null) {
+                return readStreamUtf8(is);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static String readStreamUtf8(InputStream is) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] tmp = new byte[8192];
+        int n;
+        while ((n = is.read(tmp)) != -1) {
+            baos.write(tmp, 0, n);
+        }
+        return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static boolean parseCatalogInto(
+            String raw,
+            List<CatalogProduct> list,
+            Map<String, CatalogProduct> byName,
+            Map<String, CatalogProduct> bySearch,
+            Map<String, CatalogProduct> byService
+    ) {
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                CatalogProduct p = new CatalogProduct(o);
+                list.add(p);
+                String cn = compactName(p.name);
+                if (!cn.isEmpty() && !byName.containsKey(cn)) {
+                    byName.put(cn, p);
+                }
+                String cm = compactName(p.model);
+                if (!cm.isEmpty() && !byName.containsKey(cm)) {
+                    byName.put(cm, p);
+                }
+                if (!p.searchUuid.isEmpty() && !bySearch.containsKey(p.searchUuid)) {
+                    bySearch.put(p.searchUuid, p);
+                }
+                if (!p.serviceUuid.isEmpty() && !byService.containsKey(p.serviceUuid)) {
+                    byService.put(p.serviceUuid, p);
+                }
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static void ensureCatalogLoaded() {
         if (sCatalog != null) {
             return;
@@ -244,33 +362,7 @@ public final class EdifierDeviceDetector {
             Map<String, CatalogProduct> byService = new HashMap<>();
             try (InputStream is = EdifierDeviceDetector.class.getResourceAsStream("/edifier_official_catalog.json")) {
                 if (is != null) {
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    byte[] tmp = new byte[8192];
-                    int n;
-                    while ((n = is.read(tmp)) != -1) {
-                        baos.write(tmp, 0, n);
-                    }
-                    JSONArray arr = new JSONArray(new String(baos.toByteArray(), StandardCharsets.UTF_8));
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject o = arr.optJSONObject(i);
-                        if (o == null) continue;
-                        CatalogProduct p = new CatalogProduct(o);
-                        list.add(p);
-                        String cn = compactName(p.name);
-                        if (!cn.isEmpty() && !byName.containsKey(cn)) {
-                            byName.put(cn, p);
-                        }
-                        String cm = compactName(p.model);
-                        if (!cm.isEmpty() && !byName.containsKey(cm)) {
-                            byName.put(cm, p);
-                        }
-                        if (!p.searchUuid.isEmpty() && !bySearch.containsKey(p.searchUuid)) {
-                            bySearch.put(p.searchUuid, p);
-                        }
-                        if (!p.serviceUuid.isEmpty() && !byService.containsKey(p.serviceUuid)) {
-                            byService.put(p.serviceUuid, p);
-                        }
-                    }
+                    parseCatalogInto(readStreamUtf8(is), list, byName, bySearch, byService);
                 }
             } catch (Throwable ignored) {
             }

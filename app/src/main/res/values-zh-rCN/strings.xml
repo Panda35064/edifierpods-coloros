@@ -104,9 +104,9 @@
 
     <!-- Tab 0: Artwork -->
     <string name="section_artwork">设备图标</string>
-    <string name="pref_sync_catalog_title">更新 漫步者 (Edifier) 图标库</string>
+    <string name="pref_sync_catalog_title">更新漫步者配置与图标库</string>
     <string name="pref_sync_catalog_sub_empty">尚未更新，目前使用内置矢量图标</string>
-    <string name="pref_sync_catalog_sub_count">已缓存 %1$d 款耳机图标</string>
+    <string name="pref_sync_catalog_sub_count">已缓存 %1$d 款机型配置与图标</string>
     <string name="pref_custom_artwork_title">选择自定义 PNG 图标</string>
     <string name="pref_custom_artwork_sub_none">跟随系统默认</string>
     <string name="pref_custom_artwork_sub_set">已应用自定义图片</string>
@@ -228,7 +228,7 @@
     <string name="about_changelog_title">更新日志</string>
     <string name="about_changelog_summary">查看各版本更新内容</string>
     <string name="about_check_update_title">检查更新</string>
-    <string name="about_check_update_summary">从 LSPosed 模块仓库检查新版本</string>
+    <string name="about_check_update_summary">从 LSPosed / GitHub 仓库检查新版本</string>
     <string name="lf_software_update_title">软件更新</string>
     <string name="lf_update_notes_title">更新说明</string>
     <string name="lf_software_version_label">软件版本</string>
@@ -238,18 +238,18 @@
     <string name="chip_update_checking">检查中…</string>
     <string name="chip_update_latest">已是最新</string>
     <string name="chip_update_available_fmt">新版 %1$s</string>
-    <string name="toast_update_checking">正在从 LSPosed 仓库检查更新…</string>
-    <string name="toast_update_failed">无法连接至 LSPosed 仓库，请稍后再试</string>
+    <string name="toast_update_checking">正在从 LSPosed / GitHub 检查更新…</string>
+    <string name="toast_update_failed">无法连接至更新仓库，请稍后再试</string>
     <string name="dialog_update_available_title_fmt">发现新版本 %1$s</string>
     <string name="dialog_update_latest_title">已是最新版本</string>
-    <string name="dialog_update_latest_msg_fmt">当前已安装版本（%1$s）与 LSPosed 模块仓库最新版本（%2$s）一致。</string>
-    <string name="dialog_update_ahead_msg_fmt">当前已安装较新版本（%1$s），LSPosed 模块仓库当前最新版本为 %2$s。</string>
+    <string name="dialog_update_latest_msg_fmt">当前已安装版本（%1$s）与仓库最新版本（%2$s）一致。</string>
+    <string name="dialog_update_ahead_msg_fmt">当前已安装较新版本（%1$s），仓库当前最新版本为 %2$s。</string>
     <string name="dialog_update_ver_compare_fmt">当前版本 %1$s → 最新版本 %2$s</string>
     <string name="btn_update_download">下载更新 APK</string>
     <string name="btn_update_open_repo">打开仓库页面</string>
     <string name="dialog_changelog_title">更新日志</string>
     <string name="changelog_v100_title">v1.0.0</string>
-    <string name="changelog_v100_body" formatted="false">• 首次发布 EDIFIERPods ColorOS v1.0.0 正式版，基于漫步者官方协议深度适配 EDIFIER Fit900NB Turbo，内置 359 款官方机型图标与 21 个产品系列资料，支持按能力位图动态展开多型号功能\n• 深度整合 ColorOS 原生耳机弹窗、一／二级详情页、流体云胶囊、控制中心电量与音量面板降噪控制，并与原版 SonyPods-ColorOS 完整隔离共存；对接 OPPO 欢律系统级空间音频设置页\n• 按 COUI 17 Living Flow 视觉规范重塑设置页与跨窗口毛玻璃下拉菜单、悬浮确认弹窗（含红色通透材质关机按钮）、平滑胶囊滑块与深浅色官方操控图示，一级面板精简保留快捷档位与头戴式「立即关机」\n• 支持降噪／环境声多档位与三段滑档、独立「开启耳机 LDAC 协议」开关与条件显示 LDAC 采样率（96kHz／44.1·48kHz）、蓝牙编码切换；适配发烧友 4 段参量自定义 EQ（仅开启发烧友模式时显示）\n• 同步官方 OUI 校验与 RSSI 阈值优化防误弹窗策略，并完善官方 Edifier Connect 自动让位、后台连接释放、分类手动指定型号与跨进程调试日志\n• 完善 OPPO 欢律空间音频双向联动：切换空间音频实时同步至耳机端并触发提示音，修复点击「开始试听」误报断开连接，以及返回「声音与降噪」页状态文本即时刷新\n• 修复「模式循环顺序」跨进程同步竞态确保音量面板与快捷切模即时生效；优化蓝牙发现／开盖弹窗实时追踪，已配对耳机自动回连时原地无缝刷新为已连接与电量卡片</string>
+    <string name="changelog_v100_body" formatted="false">• 首次发布 EDIFIERPods ColorOS v1.0.0 正式版，基于漫步者官方协议深度适配 EDIFIER Fit900NB Turbo，内置 359 款官方机型图标与 21 个产品系列资料，支持按能力位图动态展开多型号功能\n• 深度整合 ColorOS 原生耳机弹窗、一／二级详情页、流体云胶囊、控制中心电量与音量面板降噪控制，并与原版 SonyPods-ColorOS 完整隔离共存；对接 OPPO 欢律系统级空间音频设置页\n• 按 COUI 17 Living Flow 视觉规范重塑设置页与跨窗口毛玻璃下拉菜单、悬浮确认弹窗（含红色通透材质关机按钮）、平滑胶囊滑块与深浅色官方操控图示，一级面板精简保留快捷档位与头戴式「立即关机」\n• 支持降噪／环境声多档位与三段滑档、独立「开启耳机 LDAC 协议」开关与条件显示 LDAC 采样率（96kHz／44.1·48kHz）、蓝牙编码切换；适配发烧友 4 段参量自定义 EQ（仅开启发烧友模式时显示）\n• 同步官方 OUI 校验与 RSSI 阈值优化防误弹窗策略，并完善官方 Edifier Connect 自动让位、后台连接释放、分类手动指定型号与跨进程调试日志\n• 完善 OPPO 欢律空间音频双向联动：切换空间音频实时同步至耳机端并触发提示音，修复点击「开始试听」误报断开连接，以及返回「声音与降噪」页状态文本即时刷新\n• 修复「模式循环顺序」跨进程同步竞态确保音量面板与快捷切模即时生效；优化蓝牙发现／开盖弹窗实时追踪，已配对耳机自动回连时原地无缝刷新为已连接与电量卡片\n• 新增云端配置与图标库热更新（GitHub / jsDelivr 双源 + 官方 OSS 按需拉取新图 + 跨进程热重载）；完善 LSPosed / GitHub 双源模块检查更新并精准识别构建号</string>
     <string name="about_debug_mode_title">详细调试日志</string>
     <string name="about_debug_mode_summary">在系统日志记录协议与 Hook 详细信息</string>
     <string name="about_view_logs_title">查看模块状态快照</string>
@@ -309,8 +309,8 @@
     <string name="toast_restarting_scopes">正在重启作用域…</string>
     <string name="toast_restart_done">重启完成</string>
     <string name="toast_restart_failed">重启失败：%1$s</string>
-    <string name="toast_syncing_catalog">正在更新 漫步者 (Edifier) 图标库…</string>
-    <string name="toast_sync_ok">已更新 %1$d 款耳机图标</string>
+    <string name="toast_syncing_catalog">正在从云端同步漫步者配置与图标库…</string>
+    <string name="toast_sync_ok">已同步 %1$d 款机型配置与图标</string>
     <string name="toast_sync_failed">更新失败：%1$s</string>
     <string name="toast_custom_art_saved">已应用自定义图标（清除缓存并重启后生效）</string>
     <string name="toast_custom_art_failed">无法读取所选图片</string>

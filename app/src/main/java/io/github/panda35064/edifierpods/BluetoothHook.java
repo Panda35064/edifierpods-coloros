@@ -191,6 +191,10 @@ public final class BluetoothHook {
             ensureA2dpProxy(sContext);
             scheduleProbeBurst(1500L, 4000L);
             MAIN_HANDLER.postDelayed(BluetoothHook::updateBleScanState, 4000L);
+            final Context initCtx = sContext;
+            Thread catInit = new Thread(() -> EdifierDeviceDetector.reloadCatalog(initCtx), "EdifierPods-CatalogInit");
+            catInit.setDaemon(true);
+            catInit.start();
         } else {
             // Re-try proxy binding if early Application.onCreate failed before AdapterService existed
             ensureA2dpProxy(sContext);
@@ -873,6 +877,12 @@ public final class BluetoothHook {
                 return;
             }
             if (ConfigStore.CMD_RELOAD_CONFIG.equals(cmd)) {
+                if (sContext != null) {
+                    final Context reloadCtx = sContext;
+                    Thread catReload = new Thread(() -> EdifierDeviceDetector.reloadCatalog(reloadCtx), "EdifierPods-CatalogReload");
+                    catReload.setDaemon(true);
+                    catReload.start();
+                }
                 if (sCfg != null) {
                     sCfg.reload(true);
                     XposedCompat.log("Config reloaded: debug=" + sCfg.debugMode

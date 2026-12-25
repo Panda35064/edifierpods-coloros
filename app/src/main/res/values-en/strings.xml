@@ -104,9 +104,9 @@
 
     <!-- Tab 0: Artwork -->
     <string name="section_artwork">Device Artwork</string>
-    <string name="pref_sync_catalog_title">Update Edifier Artwork Catalog</string>
+    <string name="pref_sync_catalog_title">Update Edifier Catalog &amp; Icons</string>
     <string name="pref_sync_catalog_sub_empty">Not synced yet; using built-in vector icon</string>
-    <string name="pref_sync_catalog_sub_count">%1$d official models cached</string>
+    <string name="pref_sync_catalog_sub_count">%1$d models &amp; icons cached</string>
     <string name="pref_custom_artwork_title">Custom PNG Artwork</string>
     <string name="pref_custom_artwork_sub_none">Default (official model image)</string>
     <string name="pref_custom_artwork_sub_set">Custom PNG applied</string>
@@ -228,7 +228,7 @@
     <string name="about_changelog_title">Changelog</string>
     <string name="about_changelog_summary">View version history</string>
     <string name="about_check_update_title">Check for Updates</string>
-    <string name="about_check_update_summary">Check for new releases from LSPosed Repository</string>
+    <string name="about_check_update_summary">Check for new releases from LSPosed / GitHub</string>
     <string name="lf_software_update_title">Software Update</string>
     <string name="lf_update_notes_title">Update Log</string>
     <string name="lf_software_version_label">Software Version</string>
@@ -238,18 +238,18 @@
     <string name="chip_update_checking">Checking…</string>
     <string name="chip_update_latest">Up to date</string>
     <string name="chip_update_available_fmt">New %1$s</string>
-    <string name="toast_update_checking">Checking LSPosed Repository for updates…</string>
-    <string name="toast_update_failed">Unable to reach LSPosed Repository, please try again later</string>
+    <string name="toast_update_checking">Checking LSPosed / GitHub for updates…</string>
+    <string name="toast_update_failed">Unable to reach update repository, please try again later</string>
     <string name="dialog_update_available_title_fmt">Update Available (%1$s)</string>
     <string name="dialog_update_latest_title">Up to Date</string>
-    <string name="dialog_update_latest_msg_fmt">Installed version (%1$s) matches the latest release (%2$s) on LSPosed Repository.</string>
-    <string name="dialog_update_ahead_msg_fmt">Installed build (%1$s) is ahead of the latest LSPosed Repository release (%2$s).</string>
+    <string name="dialog_update_latest_msg_fmt">Installed version (%1$s) matches the latest release (%2$s).</string>
+    <string name="dialog_update_ahead_msg_fmt">Installed build (%1$s) is ahead of the latest release (%2$s).</string>
     <string name="dialog_update_ver_compare_fmt">Installed %1$s → Latest %2$s</string>
     <string name="btn_update_download">Download Update APK</string>
     <string name="btn_update_open_repo">Open Repo</string>
     <string name="dialog_changelog_title">Changelog</string>
     <string name="changelog_v100_title">v1.0.0</string>
-    <string name="changelog_v100_body" formatted="false">• First formal release of EDIFIERPods ColorOS v1.0.0 with deep EDIFIER Fit900NB Turbo adaptation, 359 bundled official models across 21 series, and capability-driven multi-model protocol support\n• Native ColorOS headset popup, Level-1/2 detail panels, Fluid Cloud capsule, Control Center battery, and volume-slider ANC integration coexisting safely with SonyPods-ColorOS; linked with OPPO Melody system Spatial Audio settings\n• Refined COUI 17 Living Flow visual language across settings pages, frosted-glass dropdown menus, floating confirmation dialogs (with translucent red Power Off button), smooth capsule sliders, and dark-mode-ready control guides; decluttered Level-1 panel keeping quick submode control and over-ear Power Off\n• Supports multi-stop ANC/Ambient controls, standalone LDAC protocol toggle with conditional sample-rate selector (96kHz / 44.1·48kHz), A2DP codec switching, and Audiophile 4-band parametric Custom EQ (shown only when Audiophile preset is active)\n• Aligned BLE popup detection with official OUI &amp; RSSI thresholds to eliminate false popups, plus official Edifier Connect handover, categorized model picker, and cross-process debug logs\n• Enhanced OPPO Melody Spatial Audio sync: switching modes now syncs directly to headset hardware with voice prompts, fixed Preview playback falsely reporting disconnected, and refreshed status immediately on returning to Sound &amp; ANC\n• Fixed cross-process race in ANC cycle order so volume panel and quick cycling apply immediately; upgraded Bluetooth discovery popup to transition in-place to the connected battery card when a paired headset reconnects</string>
+    <string name="changelog_v100_body" formatted="false">• First formal release of EDIFIERPods ColorOS v1.0.0 with deep EDIFIER Fit900NB Turbo adaptation, 359 bundled official models across 21 series, and capability-driven multi-model protocol support\n• Native ColorOS headset popup, Level-1/2 detail panels, Fluid Cloud capsule, Control Center battery, and volume-slider ANC integration coexisting safely with SonyPods-ColorOS; linked with OPPO Melody system Spatial Audio settings\n• Refined COUI 17 Living Flow visual language across settings pages, frosted-glass dropdown menus, floating confirmation dialogs (with translucent red Power Off button), smooth capsule sliders, and dark-mode-ready control guides; decluttered Level-1 panel keeping quick submode control and over-ear Power Off\n• Supports multi-stop ANC/Ambient controls, standalone LDAC protocol toggle with conditional sample-rate selector (96kHz / 44.1·48kHz), A2DP codec switching, and Audiophile 4-band parametric Custom EQ (shown only when Audiophile preset is active)\n• Aligned BLE popup detection with official OUI &amp; RSSI thresholds to eliminate false popups, plus official Edifier Connect handover, categorized model picker, and cross-process debug logs\n• Enhanced OPPO Melody Spatial Audio sync: switching modes now syncs directly to headset hardware with voice prompts, fixed Preview playback falsely reporting disconnected, and refreshed status immediately on returning to Sound &amp; ANC\n• Fixed cross-process race in ANC cycle order so volume panel and quick cycling apply immediately; upgraded Bluetooth discovery popup to transition in-place to the connected battery card when a paired headset reconnects\n• Added cloud catalog hot-update (GitHub / jsDelivr mirrors + on-demand official OSS artwork + cross-process reload) and dual-source LSPosed / GitHub update checking with accurate build-code parsing</string>
     <string name="about_debug_mode_title">Verbose Debug Logs</string>
     <string name="about_debug_mode_summary">Log detailed packet and hook traces</string>
     <string name="about_view_logs_title">State Snapshot</string>
@@ -309,8 +309,8 @@
     <string name="toast_restarting_scopes">Restarting scopes…</string>
     <string name="toast_restart_done">Scopes restarted</string>
     <string name="toast_restart_failed">Restart failed: %1$s</string>
-    <string name="toast_syncing_catalog">Updating Edifier artwork catalog…</string>
-    <string name="toast_sync_ok">Updated %1$d headset artworks</string>
+    <string name="toast_syncing_catalog">Syncing Edifier catalog &amp; icons…</string>
+    <string name="toast_sync_ok">Synced %1$d models &amp; icons</string>
     <string name="toast_sync_failed">Update failed: %1$s</string>
     <string name="toast_custom_art_saved">Custom artwork saved (clear cache &amp; restart to refresh)</string>
     <string name="toast_custom_art_failed">Unable to read selected image</string>

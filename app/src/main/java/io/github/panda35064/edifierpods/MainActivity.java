@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
     private static final String STATE_TAB = "active_tab";
     private static final String KEY_LAST_SHOWN_CHANGELOG_VER = "last_shown_changelog_ver";
     private static final String URL_GITHUB = "https://github.com/Panda35064/edifierpods-coloros";
+    private static final String URL_GITHUB_RELEASES = URL_GITHUB + "/releases";
     private static final String URL_UPSTREAM_SONYPODS_COLOROS = "https://github.com/nicochanyo/sonypods-coloros";
     private static final String URL_SONYPODS = "https://github.com/Mercury000/SonyPods";
     private static final String URL_HUAWEIPODS = "https://github.com/ByteJuno/HuaweiPods-ColorOS";
@@ -98,6 +99,7 @@ public class MainActivity extends Activity {
     private static final String LSPOSED_REPO_JSON_URL = "https://modules.lsposed.org/module/io.github.panda35064.edifierpods.json";
     private static final String LSPOSED_REPO_PAGE_URL = "https://modules.lsposed.org/module/io.github.panda35064.edifierpods/";
     private static final String GITHUB_LATEST_API_URL = "https://api.github.com/repos/Xposed-Modules-Repo/io.github.panda35064.edifierpods/releases/latest";
+    private static final String GITHUB_LSP_RELEASES_PAGE_URL = "https://github.com/Xposed-Modules-Repo/io.github.panda35064.edifierpods/releases";
     private static final String GITHUB_SOURCE_LATEST_API_URL = "https://api.github.com/repos/Panda35064/edifierpods-coloros/releases/latest";
     private static final String UID_AUTHOR = "25380289";
     private static final String ACTION_COLOROS_DETAIL_PANEL = "com.oplus.mydevices.ACTION_DEVICE_DETAILED_PANEL";
@@ -241,6 +243,7 @@ public class MainActivity extends Activity {
     private ImageView ivRootIcon;
     private TextView tvRootStatus;
     private volatile boolean rootAvailable;
+    private volatile boolean catalogSyncRunning;
 
     // Tab 2: About
     private TextView tvSysVersion;
@@ -357,6 +360,10 @@ public class MainActivity extends Activity {
             activeTab = savedInstanceState.getInt(STATE_TAB, TAB_HEADSET);
         }
 
+        if (EdifierModelImageManager.getCatalogFile(this).exists()) {
+            EdifierDeviceDetector.getCatalog(this);
+            EdifierModelImageManager.getSeriesCatalog(this);
+        }
         bindViews();
         applyInsetsPadding();
         syncUiState();
@@ -1471,18 +1478,50 @@ public class MainActivity extends Activity {
     }
 
     private void triggerCatalogSync() {
-        Toast.makeText(this, R.string.toast_syncing_catalog, Toast.LENGTH_SHORT).show();
+        if (catalogSyncRunning) {
+            Toast.makeText(this, R.string.toast_syncing_catalog, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        catalogSyncRunning = true;
+        final View rowSync = findViewById(R.id.rowSyncCatalog);
+        if (rowSync != null) {
+            rowSync.setEnabled(false);
+            rowSync.setAlpha(0.6f);
+        }
+        if (tvCatalogStatus != null) {
+            tvCatalogStatus.setText(R.string.toast_syncing_catalog);
+        }
+        final Toast syncingToast = Toast.makeText(this, R.string.toast_syncing_catalog, Toast.LENGTH_SHORT);
+        syncingToast.show();
+        final Context appCtx = getApplicationContext();
         final String model = resolvePreviewModelName(headsetState);
         final int color = headsetState != null ? headsetState.colorCode : -1;
         new Thread(() -> {
-            EdifierModelImageManager.SyncResult res = EdifierModelImageManager.syncCatalogBlocking(this, model, color);
+            EdifierModelImageManager.SyncResult res;
+            try {
+                res = EdifierModelImageManager.syncCatalogBlocking(appCtx, model, color);
+            } catch (Throwable t) {
+                String msg = t.getMessage() != null && !t.getMessage().isEmpty()
+                        ? t.getMessage() : t.getClass().getSimpleName();
+                res = new EdifierModelImageManager.SyncResult(false, EdifierModelImageManager.getCatalogCount(appCtx), msg);
+            }
+            final EdifierModelImageManager.SyncResult finalRes = res;
             runOnUiThread(() -> {
+                catalogSyncRunning = false;
+                if (rowSync != null) {
+                    rowSync.setEnabled(true);
+                    rowSync.setAlpha(1f);
+                }
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
                 syncUiState();
                 refreshHeadsetStateUi();
-                if (res.ok) {
-                    Toast.makeText(this, getString(R.string.toast_sync_ok, res.count), Toast.LENGTH_SHORT).show();
+                try { syncingToast.cancel(); } catch (Throwable ignored) {}
+                if (finalRes.ok) {
+                    Toast.makeText(this, getString(R.string.toast_sync_ok, finalRes.count), Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(this, getString(R.string.toast_sync_failed, res.message), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, getString(R.string.toast_sync_failed, finalRes.message), Toast.LENGTH_LONG).show();
                 }
             });
         }, "EdifierPods-CatalogSync").start();
@@ -1756,7 +1795,7 @@ public class MainActivity extends Activity {
         final CouiBottomSheet.SheetHandle sheet = CouiBottomSheet.create(this, pal);
         final String curModel = data.customModelOverride != null ? data.customModelOverride.trim() : "";
 
-        final List<EdifierDeviceDetector.CatalogProduct> allCatalog = new ArrayList<>(EdifierDeviceDetector.getCatalog());
+        final List<EdifierDeviceDetector.CatalogProduct> allCatalog = new ArrayList<>(EdifierDeviceDetector.getCatalog(this));
         // Sort so Fit900NB Turbo is pinned first, then alphabetical
         allCatalog.sort((a, b) -> {
             boolean af = "Fit900NB Turbo".equalsIgnoreCase(a.name);
@@ -3101,10 +3140,14 @@ public class MainActivity extends Activity {
             tvCycleModeVal.setText(cycleLabel);
             swHandover.setChecked(data.handover);
 
-            int catCount = EdifierModelImageManager.getCatalogCount(this);
-            tvCatalogStatus.setText(catCount > 0
-                    ? getString(R.string.pref_sync_catalog_sub_count, catCount)
-                    : getString(R.string.pref_sync_catalog_sub_empty));
+            if (catalogSyncRunning) {
+                tvCatalogStatus.setText(R.string.toast_syncing_catalog);
+            } else {
+                int catCount = EdifierModelImageManager.getCatalogCount(this);
+                tvCatalogStatus.setText(catCount > 0
+                        ? getString(R.string.pref_sync_catalog_sub_count, catCount)
+                        : getString(R.string.pref_sync_catalog_sub_empty));
+            }
             tvCustomArtworkStatus.setText(EdifierModelImageManager.hasCustomOverride(this)
                     ? R.string.pref_custom_artwork_sub_set : R.string.pref_custom_artwork_sub_none);
             tvModelOverrideVal.setText(data.customModelOverride != null && !data.customModelOverride.trim().isEmpty()
@@ -3865,7 +3908,7 @@ public class MainActivity extends Activity {
 
     void openRepoPage(RepoReleaseInfo info) {
         String targetUrl = (info != null && info.repoPageUrl != null && !info.repoPageUrl.isEmpty())
-                ? info.repoPageUrl : LSPOSED_REPO_PAGE_URL;
+                ? info.repoPageUrl : URL_GITHUB_RELEASES;
         openUrl(targetUrl);
     }
 
@@ -3904,6 +3947,33 @@ public class MainActivity extends Activity {
         return "v" + t;
     }
 
+    String formatInstalledVerLabel() {
+        return formatVerLabel(getInstalledVersionName()) + " (b" + getInstalledVersionCode() + ")";
+    }
+
+    String formatReleaseVerLabel(RepoReleaseInfo info) {
+        if (info == null) {
+            return formatInstalledVerLabel();
+        }
+        String base = formatVerLabel(info.versionName);
+        if (info.versionCode > 0) {
+            return base + " (b" + info.versionCode + ")";
+        }
+        return base;
+    }
+
+    private static String extractFirstSemver(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        Matcher m = Pattern.compile("(\\d+\\.\\d+(?:\\.\\d+)*)").matcher(raw);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static int extractBuildCode(String raw) {
+        if (raw == null || raw.isEmpty()) return 0;
+        Matcher m = Pattern.compile("(?i)(?:^|[^a-z0-9])b(\\d{3,6})(?:$|[^0-9])").matcher(raw);
+        return m.find() ? parseIntSafe(m.group(1), 0) : 0;
+    }
+
     private static int parseIntSafe(String raw, int fallback) {
         if (raw == null || raw.isEmpty()) return fallback;
         try {
@@ -3917,8 +3987,10 @@ public class MainActivity extends Activity {
         if (a == null && b == null) return 0;
         if (a == null) return -1;
         if (b == null) return 1;
-        String ca = a.trim().replaceFirst("^[vV]", "");
-        String cb = b.trim().replaceFirst("^[vV]", "");
+        String ca = extractFirstSemver(a);
+        if (ca == null) ca = a.trim().replaceFirst("^[vV]", "");
+        String cb = extractFirstSemver(b);
+        if (cb == null) cb = b.trim().replaceFirst("^[vV]", "");
         String[] pa = ca.split("[^0-9]+");
         String[] pb = cb.split("[^0-9]+");
         int len = Math.max(pa.length, pb.length);
@@ -3948,11 +4020,11 @@ public class MainActivity extends Activity {
             return;
         }
         boolean newer = isNewerRelease(info);
+        String displayVer = formatReleaseVerLabel(info);
         if (tvAboutUpdateChip != null) {
             tvAboutUpdateChip.setVisibility(View.VISIBLE);
             if (newer) {
-                tvAboutUpdateChip.setText(getString(
-                        R.string.chip_update_available_fmt, formatVerLabel(info.versionName)));
+                tvAboutUpdateChip.setText(getString(R.string.chip_update_available_fmt, displayVer));
             } else {
                 tvAboutUpdateChip.setText(R.string.chip_update_latest);
             }
@@ -3960,8 +4032,7 @@ public class MainActivity extends Activity {
         }
         if (tvAboutHeroUpdateStatus != null) {
             if (newer) {
-                tvAboutHeroUpdateStatus.setText(getString(
-                        R.string.about_hero_new_ver_fmt, formatVerLabel(info.versionName)));
+                tvAboutHeroUpdateStatus.setText(getString(R.string.about_hero_new_ver_fmt, displayVer));
                 android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
                 pill.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
                 pill.setCornerRadius(999f * getResources().getDisplayMetrics().density);
@@ -4011,7 +4082,7 @@ public class MainActivity extends Activity {
                     callback.onResult(info);
                 }
             });
-        }, "SonyPods-UpdateCheckUi").start();
+        }, "EdifierPods-UpdateCheckUi").start();
     }
 
     private void checkUpdateFromLsposedRepo(final boolean manual) {
@@ -4051,7 +4122,7 @@ public class MainActivity extends Activity {
                     showUpdateResultDialog(info);
                 }
             });
-        }, "SonyPods-UpdateCheck").start();
+        }, "EdifierPods-UpdateCheck").start();
     }
 
     private static RepoReleaseInfo fetchLatestReleaseFromRepo() {
@@ -4059,11 +4130,11 @@ public class MainActivity extends Activity {
         if (fromLsp != null) {
             return fromLsp;
         }
-        RepoReleaseInfo fromGhLsp = fetchFromGitHubApiFallback(GITHUB_LATEST_API_URL, LSPOSED_REPO_PAGE_URL);
+        RepoReleaseInfo fromGhLsp = fetchFromGitHubApiFallback(GITHUB_LATEST_API_URL, GITHUB_LSP_RELEASES_PAGE_URL);
         if (fromGhLsp != null) {
             return fromGhLsp;
         }
-        return fetchFromGitHubApiFallback(GITHUB_SOURCE_LATEST_API_URL, "https://github.com/Panda35064/edifierpods-coloros/releases");
+        return fetchFromGitHubApiFallback(GITHUB_SOURCE_LATEST_API_URL, URL_GITHUB_RELEASES);
     }
 
     private static String httpGetText(String urlStr) throws Exception {
@@ -4071,8 +4142,8 @@ public class MainActivity extends Activity {
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(7000);
-            conn.setReadTimeout(9000);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(6000);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "EdifierPods-UpdateChecker/1.0");
             int code = conn.getResponseCode();
@@ -4095,22 +4166,30 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static void parseTagIntoInfo(String tagName, String releaseName, RepoReleaseInfo out) {
+    static void parseTagIntoInfo(String tagName, String releaseName, String assetName, RepoReleaseInfo out) {
         String tag = tagName != null ? tagName.trim() : "";
         String name = releaseName != null ? releaseName.trim() : "";
-        int dash = tag.indexOf('-');
-        if (dash > 0) {
-            int code = parseIntSafe(tag.substring(0, dash).trim(), 0);
-            String ver = tag.substring(dash + 1).trim();
-            out.versionCode = code;
-            out.versionName = !name.isEmpty() ? name : ver;
+        String asset = assetName != null ? assetName.trim() : "";
+
+        int code = 0;
+        String verCandidate = "";
+        Matcher dashMatcher = Pattern.compile("^(\\d+)-(.+)$").matcher(tag);
+        if (dashMatcher.matches()) {
+            code = parseIntSafe(dashMatcher.group(1), 0);
+            verCandidate = dashMatcher.group(2).trim();
         } else {
-            out.versionCode = 0;
-            out.versionName = !name.isEmpty() ? name : tag;
+            code = extractBuildCode(name);
+            if (code <= 0) code = extractBuildCode(asset);
+            if (code <= 0) code = extractBuildCode(tag);
         }
-        if (out.versionName == null || out.versionName.isEmpty()) {
-            out.versionName = "1.0.0";
-        }
+
+        String semver = extractFirstSemver(verCandidate);
+        if (semver == null) semver = extractFirstSemver(tag);
+        if (semver == null) semver = extractFirstSemver(name);
+        if (semver == null || semver.isEmpty()) semver = "1.0.0";
+
+        out.versionCode = code;
+        out.versionName = semver;
     }
 
     private static RepoReleaseInfo fetchFromLsposedJson() {
@@ -4136,13 +4215,10 @@ public class MainActivity extends Activity {
                 return null;
             }
             RepoReleaseInfo info = new RepoReleaseInfo();
-            parseTagIntoInfo(
-                    chosen.optString("tagName", root.optString("latestRelease", "")),
-                    chosen.optString("name", ""),
-                    info);
             info.changelogRaw = chosen.optString("descriptionHTML", "");
             info.isHtmlChangelog = true;
             info.repoPageUrl = LSPOSED_REPO_PAGE_URL;
+            String chosenAssetName = "";
             JSONArray assets = chosen.optJSONArray("releaseAssets");
             if (assets != null && assets.length() > 0) {
                 for (int i = 0; i < assets.length(); i++) {
@@ -4153,12 +4229,18 @@ public class MainActivity extends Activity {
                     String candidate = !dl.isEmpty() ? dl : origDl;
                     if (!candidate.isEmpty()) {
                         info.downloadUrl = candidate;
-                        if (a.optString("name", "").toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                        chosenAssetName = a.optString("name", "");
+                        if (chosenAssetName.toLowerCase(Locale.ROOT).endsWith(".apk")) {
                             break;
                         }
                     }
                 }
             }
+            parseTagIntoInfo(
+                    chosen.optString("tagName", root.optString("latestRelease", "")),
+                    chosen.optString("name", ""),
+                    chosenAssetName,
+                    info);
             return info;
         } catch (Throwable ignored) {
             return null;
@@ -4170,10 +4252,10 @@ public class MainActivity extends Activity {
             String raw = httpGetText(apiUrl);
             JSONObject rel = new JSONObject(raw);
             RepoReleaseInfo info = new RepoReleaseInfo();
-            parseTagIntoInfo(rel.optString("tag_name", ""), rel.optString("name", ""), info);
             info.changelogRaw = rel.optString("body", "");
             info.isHtmlChangelog = false;
             info.repoPageUrl = pageUrl;
+            String chosenAssetName = "";
             JSONArray assets = rel.optJSONArray("assets");
             if (assets != null && assets.length() > 0) {
                 for (int i = 0; i < assets.length(); i++) {
@@ -4182,12 +4264,18 @@ public class MainActivity extends Activity {
                     String dl = a.optString("browser_download_url", "");
                     if (!dl.isEmpty()) {
                         info.downloadUrl = dl;
-                        if (a.optString("name", "").toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                        chosenAssetName = a.optString("name", "");
+                        if (chosenAssetName.toLowerCase(Locale.ROOT).endsWith(".apk")) {
                             break;
                         }
                     }
                 }
             }
+            parseTagIntoInfo(
+                    rel.optString("tag_name", ""),
+                    rel.optString("name", ""),
+                    chosenAssetName,
+                    info);
             return info;
         } catch (Throwable ignored) {
             return null;
@@ -4333,12 +4421,12 @@ public class MainActivity extends Activity {
 
     private void showUpdateResultDialog(final RepoReleaseInfo info) {
         final boolean hasUpdate = isNewerRelease(info);
-        final String curVerLabel = formatVerLabel(getInstalledVersionName());
-        final String latestVerLabel = formatVerLabel(info.versionName);
+        final String curVerLabel = formatInstalledVerLabel();
+        final String latestVerLabel = formatReleaseVerLabel(info);
 
         CouiBottomSheet.Palette pal = CouiBottomSheet.Palette.fromModuleTheme(this);
         CouiBottomSheet.SheetHandle sheet = CouiBottomSheet.createCenter(this, pal);
-        String latestSubtitle = curVerLabel.equalsIgnoreCase(latestVerLabel)
+        String latestSubtitle = (!hasUpdate && info.versionCode == getInstalledVersionCode())
                 ? getString(R.string.dialog_update_latest_msg_fmt, curVerLabel, latestVerLabel)
                 : getString(R.string.dialog_update_ahead_msg_fmt, curVerLabel, latestVerLabel);
         CouiBottomSheet.addHeader(
@@ -4383,7 +4471,7 @@ public class MainActivity extends Activity {
                     (info.downloadUrl != null && !info.downloadUrl.isEmpty()) ? 10 : 16, v -> {
                         sheet.dialog.dismiss();
                         String targetUrl = (info.repoPageUrl != null && !info.repoPageUrl.isEmpty())
-                                ? info.repoPageUrl : LSPOSED_REPO_PAGE_URL;
+                                ? info.repoPageUrl : URL_GITHUB_RELEASES;
                         if (!tryStartView(targetUrl)) {
                             Toast.makeText(MainActivity.this, R.string.toast_open_link_failed, Toast.LENGTH_SHORT).show();
                         }
@@ -4394,7 +4482,7 @@ public class MainActivity extends Activity {
                     repoText, 0, v -> {
                         sheet.dialog.dismiss();
                         String targetUrl = (info.repoPageUrl != null && !info.repoPageUrl.isEmpty())
-                                ? info.repoPageUrl : LSPOSED_REPO_PAGE_URL;
+                                ? info.repoPageUrl : URL_GITHUB_RELEASES;
                         if (!tryStartView(targetUrl)) {
                             Toast.makeText(MainActivity.this, R.string.toast_open_link_failed, Toast.LENGTH_SHORT).show();
                         }

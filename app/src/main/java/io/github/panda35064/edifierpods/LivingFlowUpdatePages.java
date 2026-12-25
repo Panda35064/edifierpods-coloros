@@ -590,12 +590,12 @@ public final class LivingFlowUpdatePages {
                 btnPrimary.setEnabled(true);
                 btnPrimary.setAlpha(1f);
                 if (info != null && activity.isNewerRelease(info)) {
-                    String latestVer = MainActivity.formatVerLabel(info.versionName);
+                    String latestVer = activity.formatReleaseVerLabel(info);
                     tvStatusTitle.setText(activity.getString(
                             R.string.dialog_update_available_title_fmt, latestVer));
                     tvVersionSub.setText(activity.getString(
                             R.string.dialog_update_ver_compare_fmt,
-                            MainActivity.formatVerLabel(activity.getInstalledVersionName()),
+                            activity.formatInstalledVerLabel(),
                             latestVer));
                     btnPrimary.setText(R.string.btn_update_download);
                     btnPrimary.setOnClickListener(v -> {

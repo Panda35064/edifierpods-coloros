@@ -75,6 +75,15 @@ public final class EdifierAssetProvider extends ContentProvider {
                 .build();
     }
 
+    public static Uri buildCatalogUri(String kind) {
+        return new Uri.Builder()
+                .scheme("content")
+                .authority(AUTHORITY)
+                .appendPath("catalog")
+                .appendPath(kind != null ? kind : "products")
+                .build();
+    }
+
     public static Bitmap loadBitmap(Context ctx, String modelName, int colorCode, String customUriStr, int targetSizePx) {
         return loadBitmap(ctx, modelName, colorCode, customUriStr, targetSizePx, null);
     }
@@ -268,6 +277,19 @@ public final class EdifierAssetProvider extends ContentProvider {
             }
             throw new FileNotFoundException("Theme slot unavailable");
         }
+        if ("catalog".equals(kind) && segs.size() >= 2) {
+            String sub = segs.get(1);
+            File f = null;
+            if ("products".equals(sub)) {
+                f = EdifierModelImageManager.getCatalogFile(ctx);
+            } else if ("series".equals(sub)) {
+                f = EdifierModelImageManager.getSeriesCatalogFile(ctx);
+            }
+            if (f != null && f.exists() && f.length() > 0) {
+                return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+            }
+            throw new FileNotFoundException("Catalog overlay unavailable");
+        }
         if ("artwork".equals(kind) && segs.size() >= 2) {
             String model = segs.get(1);
             int color = -1;
@@ -297,6 +319,9 @@ public final class EdifierAssetProvider extends ContentProvider {
     public String getType(Uri uri) {
         if (uri != null) {
             List<String> segs = uri.getPathSegments();
+            if (segs.size() >= 1 && "catalog".equals(segs.get(0))) {
+                return "application/json";
+            }
             if (segs.size() >= 2 && "theme".equals(segs.get(0))) {
                 String slot = segs.get(1);
                 if ("meta".equals(slot)) return "application/json";
