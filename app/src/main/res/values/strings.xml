@@ -249,7 +249,7 @@
     <string name="btn_update_open_repo">開啟倉庫頁面</string>
     <string name="dialog_changelog_title">更新日誌</string>
     <string name="changelog_v100_title">v1.0.0</string>
-    <string name="changelog_v100_body" formatted="false">• 首次發佈 EDIFIERPods ColorOS v1.0.0 正式版，基於漫步者官方協定深度適配 EDIFIER Fit900NB Turbo，內建 359 款官方機型圖示與 21 個產品系列資料，支援依能力位圖動態展開多型號功能\n• 深度整合 ColorOS 原生耳機彈窗、一／二級詳情頁、流體雲膠囊、控制中心電量與音量面板降噪控制，並與原版 SonyPods-ColorOS 完整隔離共存；對接 OPPO 歡律系統級空間音訊設定頁\n• 按 COUI 17 Living Flow 視覺規範重塑設定頁與跨視窗毛玻璃下拉選單、懸浮確認彈窗（含紅色通透材質關機按鈕）、平滑膠囊滑桿與深淺色官方操控圖示，一級面板精簡保留快捷檔位與頭戴式「立即關機」\n• 支援降噪／環境聲多檔位與三段滑檔、獨立「開啟耳機 LDAC 協定」開關與條件顯示 LDAC 取樣率（96kHz／44.1·48kHz）、藍牙編碼切換；適配發燒友 4 段參量自訂 EQ（僅開啟發燒友模式時顯示）\n• 同步官方 OUI 校驗與 RSSI 門檻優化防誤彈窗策略，並完善官方 Edifier Connect 自動讓位、背景連線釋放、分類手動指定型號與跨程序除錯日誌</string>
+    <string name="changelog_v100_body" formatted="false">• 首次發佈 EDIFIERPods ColorOS v1.0.0 正式版，基於漫步者官方協定深度適配 EDIFIER Fit900NB Turbo，內建 359 款官方機型圖示與 21 個產品系列資料，支援依能力位圖動態展開多型號功能\n• 深度整合 ColorOS 原生耳機彈窗、一／二級詳情頁、流體雲膠囊、控制中心電量與音量面板降噪控制，並與原版 SonyPods-ColorOS 完整隔離共存；對接 OPPO 歡律系統級空間音訊設定頁\n• 按 COUI 17 Living Flow 視覺規範重塑設定頁與跨視窗毛玻璃下拉選單、懸浮確認彈窗（含紅色通透材質關機按鈕）、平滑膠囊滑桿與深淺色官方操控圖示，一級面板精簡保留快捷檔位與頭戴式「立即關機」\n• 支援降噪／環境聲多檔位與三段滑檔、獨立「開啟耳機 LDAC 協定」開關與條件顯示 LDAC 取樣率（96kHz／44.1·48kHz）、藍牙編碼切換；適配發燒友 4 段參量自訂 EQ（僅開啟發燒友模式時顯示）\n• 同步官方 OUI 校驗與 RSSI 門檻優化防誤彈窗策略，並完善官方 Edifier Connect 自動讓位、背景連線釋放、分類手動指定型號與跨程序除錯日誌\n• 完善 OPPO 歡律空間音訊雙向聯動：切換空間音訊即時同步至耳機端並觸發提示音，修復點擊「開始試聽」誤報中斷連線，以及返回「聲音與降噪」頁狀態文字即時重新整理\n• 修復「模式循環順序」跨程序同步競態確保音量面板與快捷切模即時生效；優化藍牙發現／開蓋彈窗即時追蹤，已配對耳機自動回連時原地無縫重新整理為已連線與電量卡片</string>
     <string name="about_debug_mode_title">詳細除錯日誌</string>
     <string name="about_debug_mode_summary">於系統日誌記錄封包與 Hook 詳細資訊</string>
     <string name="about_view_logs_title">檢視模組狀態快照</string>

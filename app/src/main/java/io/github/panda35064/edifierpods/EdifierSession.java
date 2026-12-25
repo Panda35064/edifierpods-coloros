@@ -1398,9 +1398,10 @@ public final class EdifierSession {
     }
 
     public void cycleAncMode() {
+        if (cfg != null) cfg.reload(false);
         int cur = state.ancMode;
         int next;
-        if (cfg.cycleMode == ConfigStore.CYCLE_2WAY) {
+        if (cfg != null && cfg.cycleMode == ConfigStore.CYCLE_2WAY) {
             next = (cur == ConfigStore.ANC_NC) ? ConfigStore.ANC_AMBIENT : ConfigStore.ANC_NC;
         } else {
             if (cur == ConfigStore.ANC_NC) next = ConfigStore.ANC_AMBIENT;

@@ -200,6 +200,9 @@ public final class ColorOsMelodyHook {
                 if (!isMelodyEnabled()) {
                     return;
                 }
+                if (sCfg != null) {
+                    sCfg.reload(true);
+                }
                 notifyControlObservers(context);
             }
         };
@@ -264,12 +267,16 @@ public final class ColorOsMelodyHook {
                     cursor.addRow(new Object[]{st.name, st.mac});
                 } else if (path.endsWith("melody_method_noise_reduction")) {
                     if ((reqMac == null || reqMac.equalsIgnoreCase(st.mac)) && st.supportsNcAsm) {
+                        if (sCfg != null) sCfg.reload(false);
+                        String noiseSupports = (sCfg != null && sCfg.cycleMode == ConfigStore.CYCLE_2WAY)
+                                ? "[5,2]"
+                                : "[5,2,1]";
                         cursor = new MatrixCursor(new String[]{"name", "address", "type", "supports"});
                         cursor.addRow(new Object[]{
                                 st.name,
                                 st.mac,
                                 ancToMelody(st.ancMode),
-                                "[5,2,1]"
+                                noiseSupports
                         });
                     }
                 } else if (path.endsWith("melody_method_control_wear")) {
@@ -355,6 +362,7 @@ public final class ColorOsMelodyHook {
                         ctx.getContentResolver().notifyChange(URI_SPATIAL, null);
                     } catch (Throwable ignored) {
                     }
+                    syncEdifierSpatialFromMelody(ctx, st.mac, mode);
                     param.setResult(new Bundle());
                 }
             }
@@ -567,29 +575,170 @@ public final class ColorOsMelodyHook {
         }
     }
 
+    private static Context resolveActiveContext() {
+        Context ctx = sAppContext;
+        if (ctx != null) {
+            return ctx;
+        }
+        try {
+            Class<?> atCls = Class.forName("android.app.ActivityThread");
+            Object app = atCls.getMethod("currentApplication").invoke(null);
+            if (app instanceof Context) {
+                sAppContext = (Context) app;
+                return sAppContext;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static void syncEdifierSpatialFromMelody(Context ctx, String addr, int mode) {
+        if (ctx == null || mode < 0) {
+            return;
+        }
+        ConfigStore.HeadsetState st = ConfigStore.readGlobalState(ctx);
+        if (!st.connected || st.mac == null || st.mac.isEmpty()) {
+            return;
+        }
+        if (addr != null && !addr.isEmpty() && !addr.equalsIgnoreCase(st.mac)) {
+            return;
+        }
+        boolean enable = (mode != 0);
+        if (st.hasEffectiveSpatialAudio()) {
+            ConfigStore.sendCommandBroadcast(ctx, ConfigStore.CMD_SET_SPATIAL_AUDIO, st.mac, 0, 0, false, enable);
+            XposedCompat.log("Melody spatial sync -> CMD_SET_SPATIAL_AUDIO enabled=" + enable
+                    + " mode=" + mode + " mac=" + st.mac);
+        }
+        try {
+            Intent upd = new Intent(ConfigStore.ACTION_STATE_CHANGED);
+            upd.setPackage("com.heytap.mydevices");
+            upd.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+            ctx.sendBroadcast(upd);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Object getObjectFieldRecursive(Object target, String name) {
+        if (target == null || name == null) return null;
+        for (Class<?> c = target.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(target);
+            } catch (NoSuchFieldException ignored) {
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static boolean setFieldRecursive(Object target, String name, Object value) {
+        if (target == null || name == null) return false;
+        for (Class<?> c = target.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                f.set(target, value);
+                return true;
+            } catch (NoSuchFieldException ignored) {
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSpatialFragmentForEdifier(Object fragment) {
+        if (fragment == null) return false;
+        Context ctx = resolveActiveContext();
+        if (ctx == null) return false;
+        ConfigStore.HeadsetState st = ConfigStore.readGlobalState(ctx);
+        if (!st.connected) return false;
+        Object wObj = getObjectFieldRecursive(fragment, "w");
+        Object xObj = getObjectFieldRecursive(fragment, "x");
+        String mac = wObj instanceof String ? (String) wObj : "";
+        String name = xObj instanceof String ? (String) xObj : "";
+        return (!mac.isEmpty() && mac.equalsIgnoreCase(st.mac))
+                || (!name.isEmpty() && EdifierDeviceDetector.isEdifierName(name));
+    }
+
+    private static void forceSpatialFragmentConnected(Object fragment) {
+        if (fragment == null) return;
+        try {
+            setFieldRecursive(fragment, "s", 2);
+            setFieldRecursive(fragment, "A", false);
+            Object previewLayout = getObjectFieldRecursive(fragment, "e");
+            if (previewLayout instanceof View) {
+                ((View) previewLayout).setEnabled(true);
+            }
+            Object controlWidget = getObjectFieldRecursive(fragment, "b");
+            if (controlWidget != null) {
+                try {
+                    controlWidget.getClass().getMethod("setEnable", boolean.class).invoke(controlWidget, true);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void hookSpatialAudio(ClassLoader cl) {
         Class<?> phoneVmCls = XposedCompat.findClassIfExists(
                 "com.oplus.melody.ui.component.detail.spatialaudio.PhoneSpatialAudioVM", cl);
-        if (phoneVmCls == null) {
-            return;
-        }
-        XposedCompat.hookAllMethods(phoneVmCls, "g", new XposedCompat.XC_MethodHook() {
-            @Override
-            protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
-                int mode = (param.args != null && param.args.length >= 1 && param.args[0] instanceof Integer)
-                        ? (Integer) param.args[0] : -1;
-                String addr = (param.args != null && param.args.length >= 2 && param.args[1] instanceof String)
-                        ? (String) param.args[1] : "";
-                XposedCompat.log("Melody PhoneSpatialAudioVM.g -> mode=" + mode + " mac=" + addr);
-                Context ctx = sAppContext;
-                if (ctx != null) {
-                    try {
-                        ctx.getContentResolver().notifyChange(URI_SPATIAL, null);
-                    } catch (Throwable ignored) {
+        if (phoneVmCls != null) {
+            XposedCompat.hookAllMethods(phoneVmCls, "g", new XposedCompat.XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                    int mode = (param.args != null && param.args.length >= 1 && param.args[0] instanceof Integer)
+                            ? (Integer) param.args[0] : -1;
+                    String addr = (param.args != null && param.args.length >= 2 && param.args[1] instanceof String)
+                            ? (String) param.args[1] : "";
+                    XposedCompat.log("Melody PhoneSpatialAudioVM.g -> mode=" + mode + " mac=" + addr);
+                    Context ctx = resolveActiveContext();
+                    if (ctx != null) {
+                        try {
+                            ctx.getContentResolver().notifyChange(URI_SPATIAL, null);
+                        } catch (Throwable ignored) {
+                        }
+                        syncEdifierSpatialFromMelody(ctx, addr, mode);
                     }
                 }
-            }
-        });
+            });
+        }
+
+        Class<?> observerCls = XposedCompat.findClassIfExists(
+                "com.oplus.melody.ui.component.detail.spatialaudio.SpatialAudioContentFragment$initDataObserver$2", cl);
+        if (observerCls != null) {
+            XposedCompat.hookAllMethods(observerCls, "invoke", new XposedCompat.XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(XposedCompat.MethodHookParam param) {
+                    Object receiver = getObjectFieldRecursive(param.thisObject, "receiver");
+                    if (!isSpatialFragmentForEdifier(receiver)) {
+                        return;
+                    }
+                    if (param.args != null && param.args.length >= 1
+                            && param.args[0] instanceof Integer && ((Integer) param.args[0]) != 2) {
+                        param.args[0] = 2;
+                    }
+                }
+            });
+        }
+
+        Class<?> fragCls = XposedCompat.findClassIfExists(
+                "com.oplus.melody.ui.component.detail.spatialaudio.c", cl);
+        if (fragCls != null) {
+            XposedCompat.XC_MethodHook forceConnHook = new XposedCompat.XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                    if (isSpatialFragmentForEdifier(param.thisObject)) {
+                        forceSpatialFragmentConnected(param.thisObject);
+                    }
+                }
+            };
+            XposedCompat.hookAllMethods(fragCls, "onViewCreated", forceConnHook);
+            XposedCompat.hookAllMethods(fragCls, "onResume", forceConnHook);
+        }
     }
 
     /** Returns {@code [available (0/1), mode (0=off,1=fixed,2=headtrack), hasHeadTracker (0/1)]}. */
@@ -614,6 +763,16 @@ public final class ColorOsMelodyHook {
                 Object htE = spatializer.getClass().getMethod("isHeadTrackerEnabled").invoke(spatializer);
                 htEnabled = Boolean.TRUE.equals(htE);
             } catch (Throwable ignored) {
+            }
+            if (enabled && hasHt && !htEnabled) {
+                try {
+                    String val = ((android.media.AudioManager) am)
+                            .getParameters("OPLUS_AUDIO_GET_SPATIALIZER_AUDIO;getDesiredHeadTrackingMode");
+                    if (val != null && "1".equals(val.trim())) {
+                        htEnabled = true;
+                    }
+                } catch (Throwable ignored) {
+                }
             }
             out[0] = avail ? 1 : 0;
             out[1] = !enabled ? 0 : (htEnabled ? 2 : 1);

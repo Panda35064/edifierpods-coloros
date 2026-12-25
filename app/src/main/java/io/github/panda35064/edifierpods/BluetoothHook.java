@@ -879,8 +879,29 @@ public final class BluetoothHook {
                             + " cycleMode=" + sCfg.cycleMode
                             + " handover=" + sCfg.handover);
                 }
-                for (EdifierSession s : SESSIONS.values()) {
-                    ColorOsNativeAirPodsBridge.updateDeviceState(s.getDevice(), s.getStateSnapshot());
+                if (SESSIONS.isEmpty()) {
+                    if (sContext != null) {
+                        try {
+                            Intent upd = new Intent(ConfigStore.ACTION_STATE_CHANGED);
+                            upd.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+                            sContext.sendBroadcast(upd);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                } else {
+                    for (EdifierSession s : SESSIONS.values()) {
+                        ConfigStore.HeadsetState snap = s.getStateSnapshot();
+                        ColorOsNativeAirPodsBridge.updateDeviceState(s.getDevice(), snap);
+                        if (sContext != null) {
+                            try {
+                                Intent upd = new Intent(ConfigStore.ACTION_STATE_CHANGED);
+                                upd.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+                                upd.putExtra(ConfigStore.EXTRA_STATE_SERIALIZED, snap.serialize());
+                                sContext.sendBroadcast(upd);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
                 }
                 return;
             }

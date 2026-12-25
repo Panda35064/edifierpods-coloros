@@ -221,28 +221,59 @@ public final class EdifierControlSheets {
         }
     }
 
-    private static String readSystemSpatializerLabel(Context ctx) {
-        if (ctx == null || Build.VERSION.SDK_INT < 33) return "";
-        try {
-            Object am = ctx.getSystemService(Context.AUDIO_SERVICE);
-            if (am == null) return "";
-            Object sp = am.getClass().getMethod("getSpatializer").invoke(am);
-            if (sp == null) return "";
-            boolean avail = Boolean.TRUE.equals(sp.getClass().getMethod("isAvailable").invoke(sp));
-            if (!avail) return "";
-            boolean enabled = Boolean.TRUE.equals(sp.getClass().getMethod("isEnabled").invoke(sp));
-            if (!enabled) return loc(ctx, "已關閉", "已关闭", "Off");
-            boolean htEnabled = false;
+    private static String readSystemSpatializerLabel(Context ctx, ConfigStore.HeadsetState st) {
+        if (ctx == null) return "";
+        boolean avail = false;
+        boolean enabled = false;
+        boolean htEnabled = false;
+        if (Build.VERSION.SDK_INT >= 33) {
             try {
-                htEnabled = Boolean.TRUE.equals(sp.getClass().getMethod("isHeadTrackerEnabled").invoke(sp));
+                Object am = ctx.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    Object sp = am.getClass().getMethod("getSpatializer").invoke(am);
+                    if (sp != null) {
+                        avail = Boolean.TRUE.equals(sp.getClass().getMethod("isAvailable").invoke(sp));
+                        if (avail) {
+                            enabled = Boolean.TRUE.equals(sp.getClass().getMethod("isEnabled").invoke(sp));
+                            if (enabled) {
+                                boolean htAvail = false;
+                                try {
+                                    htAvail = Boolean.TRUE.equals(sp.getClass().getMethod("isHeadTrackerAvailable").invoke(sp));
+                                } catch (Throwable ignored) {
+                                }
+                                try {
+                                    htEnabled = Boolean.TRUE.equals(sp.getClass().getMethod("isHeadTrackerEnabled").invoke(sp));
+                                } catch (Throwable ignored) {
+                                }
+                                if (htAvail && !htEnabled) {
+                                    try {
+                                        String val = ((android.media.AudioManager) am)
+                                                .getParameters("OPLUS_AUDIO_GET_SPATIALIZER_AUDIO;getDesiredHeadTrackingMode");
+                                        if (val != null && "1".equals(val.trim())) {
+                                            htEnabled = true;
+                                        }
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             } catch (Throwable ignored) {
             }
+        }
+        if (avail && enabled) {
             return htEnabled
                     ? loc(ctx, "已開啟 · 頭部追蹤", "已开启 · 头部追踪", "On · Head Track")
                     : loc(ctx, "已開啟 · 固定", "已开启 · 固定", "On · Fixed");
-        } catch (Throwable ignored) {
-            return "";
         }
+        if (st != null && st.hasEffectiveSpatialAudio() && st.isEffectiveSpatialAudioOn()) {
+            return loc(ctx, "已開啟（耳機）", "已开启（耳机）", "On (Headset)");
+        }
+        if (avail || (st != null && st.hasEffectiveSpatialAudio())) {
+            return loc(ctx, "已關閉", "已关闭", "Off");
+        }
+        return "";
     }
 
     public static boolean hasSoundFeatures(ConfigStore.HeadsetState st) {
@@ -737,7 +768,7 @@ public final class EdifierControlSheets {
             LinearLayout card = createCard(uiCtx, pal);
             boolean needDiv = false;
             if (showSysSpatial) {
-                String spState = readSystemSpatializerLabel(uiCtx);
+                String spState = readSystemSpatializerLabel(uiCtx, st);
                 String modelName = st.effectiveModelName();
                 addJumpValueRow(card, uiCtx, pal,
                         loc(uiCtx, "空間音效", "空间音效", "Spatial Audio"),
@@ -1897,6 +1928,40 @@ public final class EdifierControlSheets {
             ss.stack.add(ref);
         }
         registerBackCallback(stage, ref);
+
+        if (rebuilder != null) {
+            final android.view.ViewTreeObserver.OnWindowFocusChangeListener focusListener = hasFocus -> {
+                if (!hasFocus || !root.isAttachedToWindow()) return;
+                boolean isTop = false;
+                synchronized (STAGE_STATES) {
+                    StageState ss = STAGE_STATES.get(stage.container);
+                    if (ss != null && !ss.stack.isEmpty() && ss.stack.get(ss.stack.size() - 1) == ref) {
+                        isTop = true;
+                    }
+                }
+                if (isTop) {
+                    MAIN_HANDLER.post(rebuilder);
+                    MAIN_HANDLER.postDelayed(rebuilder, 260L);
+                }
+            };
+            root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    try {
+                        v.getViewTreeObserver().addOnWindowFocusChangeListener(focusListener);
+                    } catch (Throwable ignored) {
+                    }
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    try {
+                        v.getViewTreeObserver().removeOnWindowFocusChangeListener(focusListener);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
 
         stage.container.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

@@ -3157,7 +3157,6 @@ public class MainActivity extends Activity {
         ConfigStore.saveLocal(prefs, data);
         syncUiState();
         syncRemoteAsync();
-        ConfigStore.sendReloadConfigBroadcast(this);
     }
 
     private void persistSliderTick() {
@@ -3193,6 +3192,7 @@ public class MainActivity extends Activity {
                 }
             }
             ConfigStore.pushRemote(snapshot);
+            ConfigStore.sendReloadConfigBroadcast(MainActivity.this);
             runOnUiThread(() -> {
                 if (gen == syncGeneration.get()) {
                     xspActive = XposedProvider.isConnected();

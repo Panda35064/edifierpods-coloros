@@ -1032,6 +1032,9 @@ public final class ColorOsSystemUiHook {
             BroadcastReceiver rec = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
+                    if (sConfig != null) {
+                        sConfig.reload(true);
+                    }
                     Object tile = sBluetoothTile;
                     if (tile != null) {
                         try {

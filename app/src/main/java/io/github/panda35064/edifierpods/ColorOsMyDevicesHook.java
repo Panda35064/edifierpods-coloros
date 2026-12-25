@@ -88,6 +88,7 @@ public final class ColorOsMyDevicesHook {
     private static final long POPUP_LAUNCH_CACHE_TTL_MS = 30_000L;
 
     private static volatile Context sAppContext;
+    private static volatile java.lang.ref.WeakReference<Object> sActivePopupFragment;
     private static volatile ConfigStore.HookConfig sCfg;
     private static volatile Object sSuccessResultLf;
     private static volatile String sBtAirpodsTypeName;
@@ -1077,6 +1078,16 @@ public final class ColorOsMyDevicesHook {
                 if (isConnected) {
                     sLastUnpairedLaunchMs = 0L;
                     sLastUnpairedLaunchKey = "";
+                    Object activeFrag = sActivePopupFragment != null ? sActivePopupFragment.get() : null;
+                    if (activeFrag != null && isFragmentAlive(activeFrag)) {
+                        BluetoothDevice activeDev = resolvePopupBluetoothDevice(activeFrag);
+                        if (matchesTargetHeadset(safeAddress(activeDev), safeDeviceName(activeDev), devMac, finalModel)) {
+                            final SonyCtx activeSony = new SonyCtx(devMac, finalModel, -1);
+                            final BluetoothDevice connectedDev = dev;
+                            MAIN_HANDLER.post(() -> transitionPopupToConnected(activeFrag, activeSony, connectedDev));
+                            return;
+                        }
+                    }
                 } else if (launchKey != null
                         && launchKey.equalsIgnoreCase(sLastUnpairedLaunchKey)
                         && sLastUnpairedLaunchMs != 0L
@@ -1283,6 +1294,10 @@ public final class ColorOsMyDevicesHook {
                 protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
                     sLastUnpairedLaunchMs = 0L;
                     sLastUnpairedLaunchKey = "";
+                    Object cur = sActivePopupFragment != null ? sActivePopupFragment.get() : null;
+                    if (cur == param.thisObject) {
+                        sActivePopupFragment = null;
+                    }
                     unregisterPopupReceiver(param.thisObject);
                     releasePopupThemeHandle(param.thisObject);
                 }
@@ -1293,6 +1308,7 @@ public final class ColorOsMyDevicesHook {
     private static void configurePopupState(Object fragment, SonyCtx sony) {
         Context ctx = resolveFragmentContext(fragment);
         if (ctx == null) return;
+        sActivePopupFragment = new java.lang.ref.WeakReference<>(fragment);
 
         BluetoothDevice dev = resolvePopupBluetoothDevice(fragment);
         String mac = safeAddress(dev);
@@ -1303,7 +1319,6 @@ public final class ColorOsMyDevicesHook {
 
         ConfigStore.HeadsetState st = ConfigStore.readGlobalState(ctx);
         boolean stateConnected = st.connected && !mac.isEmpty() && mac.equalsIgnoreCase(st.mac);
-        boolean connected = stateConnected;
         boolean bonded = false;
         if (dev != null) {
             try {
@@ -1312,16 +1327,19 @@ public final class ColorOsMyDevicesHook {
             }
         }
         Intent actIntent = resolvePopupActivityIntent(fragment);
-        if (actIntent != null) {
-            if (actIntent.hasExtra("edifierpods_is_connected")) {
-                connected = actIntent.getBooleanExtra("edifierpods_is_connected", stateConnected);
-            }
-            if (actIntent.hasExtra("edifierpods_bond_state")) {
-                bonded = actIntent.getIntExtra("edifierpods_bond_state", BluetoothDevice.BOND_NONE)
-                        == BluetoothDevice.BOND_BONDED;
-            }
+        if (actIntent != null && actIntent.hasExtra("edifierpods_bond_state")) {
+            bonded = actIntent.getIntExtra("edifierpods_bond_state", BluetoothDevice.BOND_NONE)
+                    == BluetoothDevice.BOND_BONDED;
         }
+        boolean intentConnected = actIntent != null
+                && actIntent.getBooleanExtra("edifierpods_is_connected", false);
+        boolean deviceConnected = isBluetoothDeviceConnected(dev);
+        boolean connected = stateConnected || intentConnected || (bonded && deviceConnected);
         if (connected) {
+            if (actIntent != null) {
+                actIntent.putExtra("edifierpods_is_connected", true);
+            }
+            sLastLaunchedPopupConnected = true;
             final String connTitle = ColorOsNativeExtraPrefsHelper.locText(
                     ctx,
                     "已連線 " + safeModel,
@@ -1351,13 +1369,29 @@ public final class ColorOsMyDevicesHook {
             schedulePopupDismiss(fragment, 20_000L);
             applySonyPopupArtwork(fragment, finalSony);
             setPopupTitleText(fragment, safeModel);
+            registerPopupConnectReceiver(fragment, ctx, mac, finalSony);
             MAIN_HANDLER.post(() -> {
-                if (!isFragmentAlive(fragment) || POPUP_RECEIVERS.containsKey(fragment)) {
+                if (!isFragmentAlive(fragment) || sLastLaunchedPopupConnected) {
                     return;
                 }
                 applySonyPopupArtwork(fragment, finalSony);
                 setPopupTitleText(fragment, safeModel);
             });
+            final BluetoothDevice watchDev = dev;
+            final boolean watchBonded = bonded;
+            MAIN_HANDLER.postDelayed(() -> {
+                if (!isFragmentAlive(fragment)) return;
+                Intent ai = resolvePopupActivityIntent(fragment);
+                if (ai != null && ai.getBooleanExtra("edifierpods_is_connected", false)) {
+                    return;
+                }
+                ConfigStore.HeadsetState curSt = ConfigStore.readGlobalState(ctx);
+                boolean stConn = curSt.connected
+                        && matchesTargetHeadset(curSt.mac, curSt.effectiveModelName(), mac, finalSony.model);
+                if (stConn || (watchBonded && isBluetoothDeviceConnected(watchDev))) {
+                    transitionPopupToConnected(fragment, finalSony, watchDev);
+                }
+            }, 500L);
 
             View leftBtn = getFieldView(cls, fragment, "z");
             if (leftBtn instanceof TextView) {
@@ -1445,6 +1479,7 @@ public final class ColorOsMyDevicesHook {
         IntentFilter filter = new IntentFilter();
         filter.addAction(ConfigStore.ACTION_PAIR_STATUS);
         filter.addAction(ConfigStore.ACTION_STATE_CHANGED);
+        filter.addAction(android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
         BroadcastReceiver rec = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
@@ -1453,6 +1488,16 @@ public final class ColorOsMyDevicesHook {
                     return;
                 }
                 String action = intent.getAction();
+                if (android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED.equals(action)) {
+                    int profileState = intent.getIntExtra(android.bluetooth.BluetoothProfile.EXTRA_STATE, -1);
+                    if (profileState == android.bluetooth.BluetoothProfile.STATE_CONNECTED) {
+                        BluetoothDevice a2dpDev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                        if (matchesTargetHeadset(safeAddress(a2dpDev), safeDeviceName(a2dpDev), targetMac, sony.model)) {
+                            transitionPopupToConnected(fragment, sony, a2dpDev);
+                        }
+                    }
+                    return;
+                }
                 if (ConfigStore.ACTION_STATE_CHANGED.equals(action)) {
                     String raw = intent.getStringExtra(ConfigStore.EXTRA_STATE_SERIALIZED);
                     ConfigStore.HeadsetState st = (raw != null && !raw.isEmpty())
@@ -1578,6 +1623,12 @@ public final class ColorOsMyDevicesHook {
         if (ctx == null || !isFragmentAlive(fragment)) return;
 
         try {
+            Intent actIntent = resolvePopupActivityIntent(fragment);
+            if (actIntent != null) {
+                actIntent.putExtra("edifierpods_is_connected", true);
+            }
+            sLastLaunchedPopupConnected = true;
+
             if (newDev != null) {
                 Method getVm = findMethod(fragment.getClass(), "getViewModel");
                 Object vm = getVm != null ? getVm.invoke(fragment) : null;
@@ -1613,9 +1664,25 @@ public final class ColorOsMyDevicesHook {
             }
 
             applyInstantPopupBattery(fragment, sony);
+            registerPopupBatteryReceiver(fragment, ctx, sony);
+            MAIN_HANDLER.postDelayed(() -> {
+                if (isFragmentAlive(fragment)) {
+                    applyInstantPopupBattery(fragment, sony);
+                }
+            }, 250L);
             schedulePopupDismiss(fragment, 5_000L);
         } catch (Throwable t) {
             XposedCompat.debug("transitionPopupToConnected failed: " + t.getMessage());
+        }
+    }
+
+    private static String safeDeviceName(BluetoothDevice dev) {
+        if (dev == null) return "";
+        try {
+            String n = dev.getName();
+            return n != null ? n : "";
+        } catch (Throwable ignored) {
+            return "";
         }
     }
 
