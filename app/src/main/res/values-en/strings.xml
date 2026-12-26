@@ -28,11 +28,11 @@
     <!-- Top Status Card -->
     <string name="status_title_active">Module Active</string>
     <string name="status_title_inactive">Module Inactive</string>
-    <string name="status_sub_active">v1.0.0 · API 102</string>
+    <string name="status_sub_active">v1.0.1 · API 102</string>
     <string name="status_sub_inactive">Enable module in LSPosed and restart Bluetooth</string>
     <string name="badge_api_102">API 102</string>
 
-    <string name="chip_version">v1.0.0</string>
+    <string name="chip_version">v1.0.1</string>
     <string name="chip_coloros">ColorOS 16/17</string>
     <string name="chip_lsposed">API 102</string>
 
@@ -248,8 +248,10 @@
     <string name="btn_update_download">Download Update APK</string>
     <string name="btn_update_open_repo">Open Repo</string>
     <string name="dialog_changelog_title">Changelog</string>
+    <string name="changelog_v101_title">v1.0.1</string>
+    <string name="changelog_v101_body" formatted="false">• Connected to standalone protocol &amp; catalog repo Panda35064/edifier-protocol (catalog/v1/) with 3-mirror parallel racing (jsDelivr / Fastly / GitHub), manifest.json SHA-256 verification, and cross-process hot-reload for products, series, and OUI/BLE filter rules\n• Preserved instant offline WebP assets for bundled models with on-demand official OSS caching for new models, plus sync progress state and up-to-date toast feedback\n• Upgraded dual-source LSPosed / GitHub module update checker with accurate semver &amp; build-code (bXXXX) parsing\n• Added Panda35064 / edifier-protocol link in About Credits and dual CoolApk / GitHub links for maintainer Panda君</string>
     <string name="changelog_v100_title">v1.0.0</string>
-    <string name="changelog_v100_body" formatted="false">• First formal release of EDIFIERPods ColorOS v1.0.0 with deep EDIFIER Fit900NB Turbo adaptation, 359 bundled official models across 21 series, and capability-driven multi-model protocol support\n• Native ColorOS headset popup, Level-1/2 detail panels, Fluid Cloud capsule, Control Center battery, and volume-slider ANC integration coexisting safely with SonyPods-ColorOS; linked with OPPO Melody system Spatial Audio settings\n• Refined COUI 17 Living Flow visual language across settings pages, frosted-glass dropdown menus, floating confirmation dialogs (with translucent red Power Off button), smooth capsule sliders, and dark-mode-ready control guides; decluttered Level-1 panel keeping quick submode control and over-ear Power Off\n• Supports multi-stop ANC/Ambient controls, standalone LDAC protocol toggle with conditional sample-rate selector (96kHz / 44.1·48kHz), A2DP codec switching, and Audiophile 4-band parametric Custom EQ (shown only when Audiophile preset is active)\n• Aligned BLE popup detection with official OUI &amp; RSSI thresholds to eliminate false popups, plus official Edifier Connect handover, categorized model picker, and cross-process debug logs\n• Enhanced OPPO Melody Spatial Audio sync: switching modes now syncs directly to headset hardware with voice prompts, fixed Preview playback falsely reporting disconnected, and refreshed status immediately on returning to Sound &amp; ANC\n• Fixed cross-process race in ANC cycle order so volume panel and quick cycling apply immediately; upgraded Bluetooth discovery popup to transition in-place to the connected battery card when a paired headset reconnects\n• Added cloud catalog hot-update (GitHub / jsDelivr mirrors + on-demand official OSS artwork + cross-process reload) and dual-source LSPosed / GitHub update checking with accurate build-code parsing</string>
+    <string name="changelog_v100_body" formatted="false">• First formal release of EDIFIERPods ColorOS v1.0.0 with deep EDIFIER Fit900NB Turbo adaptation, 359 bundled official models across 21 series, and capability-driven multi-model protocol support\n• Native ColorOS headset popup, Level-1/2 detail panels, Fluid Cloud capsule, Control Center battery, and volume-slider ANC integration coexisting safely with SonyPods-ColorOS; linked with OPPO Melody system Spatial Audio settings\n• Refined COUI 17 Living Flow visual language across settings pages, frosted-glass dropdown menus, floating confirmation dialogs (with translucent red Power Off button), smooth capsule sliders, and dark-mode-ready control guides; decluttered Level-1 panel keeping quick submode control and over-ear Power Off\n• Supports multi-stop ANC/Ambient controls, standalone LDAC protocol toggle with conditional sample-rate selector (96kHz / 44.1·48kHz), A2DP codec switching, and Audiophile 4-band parametric Custom EQ (shown only when Audiophile preset is active)\n• Aligned BLE popup detection with official OUI &amp; RSSI thresholds to eliminate false popups, plus official Edifier Connect handover, categorized model picker, and cross-process debug logs\n• Enhanced OPPO Melody Spatial Audio sync: switching modes now syncs directly to headset hardware with voice prompts, fixed Preview playback falsely reporting disconnected, and refreshed status immediately on returning to Sound &amp; ANC\n• Fixed cross-process race in ANC cycle order so volume panel and quick cycling apply immediately; upgraded Bluetooth discovery popup to transition in-place to the connected battery card when a paired headset reconnects</string>
     <string name="about_debug_mode_title">Verbose Debug Logs</string>
     <string name="about_debug_mode_summary">Log detailed packet and hook traces</string>
     <string name="about_view_logs_title">State Snapshot</string>
@@ -261,7 +263,11 @@
     <string name="about_author_title">Original Author: o永夜o (@nicochanyo)</string>
     <string name="about_author_summary">Original author &amp; ColorOS integration · CoolApk profile</string>
     <string name="about_developer_title">Maintainer: Panda君 (@Panda35064)</string>
-    <string name="about_developer_summary">Edifier protocol port &amp; coexistence · Open GitHub repo</string>
+    <string name="about_developer_summary">Edifier protocol port &amp; coexistence · CoolApk / GitHub</string>
+    <string name="maintainer_link_coolapk">CoolApk Profile</string>
+    <string name="maintainer_link_github">GitHub Repository</string>
+    <string name="credit_edifier_protocol_title">Panda35064 / edifier-protocol</string>
+    <string name="credit_edifier_protocol_summary">Edifier protocol specs &amp; cloud device catalog (MITNC-1.1) · GitHub</string>
     <string name="credit_sonypods_coloros_title">nicochanyo / sonypods-coloros</string>
     <string name="credit_sonypods_coloros_summary">Upstream ColorOS UI and system hook architecture</string>
     <string name="credit_sonypods_title">Mercury000 / SonyPods</string>
@@ -311,6 +317,7 @@
     <string name="toast_restart_failed">Restart failed: %1$s</string>
     <string name="toast_syncing_catalog">Syncing Edifier catalog &amp; icons…</string>
     <string name="toast_sync_ok">Synced %1$d models &amp; icons</string>
+    <string name="toast_sync_up_to_date">Catalog already up to date (%1$d models)</string>
     <string name="toast_sync_failed">Update failed: %1$s</string>
     <string name="toast_custom_art_saved">Custom artwork saved (clear cache &amp; restart to refresh)</string>
     <string name="toast_custom_art_failed">Unable to read selected image</string>

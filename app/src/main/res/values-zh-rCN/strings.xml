@@ -28,11 +28,11 @@
     <!-- Top Status Card -->
     <string name="status_title_active">模块已启用</string>
     <string name="status_title_inactive">模块未启用</string>
-    <string name="status_sub_active">v1.0.0 · API 102</string>
+    <string name="status_sub_active">v1.0.1 · API 102</string>
     <string name="status_sub_inactive">请在 LSPosed 勾选作用域并重启蓝牙</string>
     <string name="badge_api_102">API 102</string>
 
-    <string name="chip_version">v1.0.0</string>
+    <string name="chip_version">v1.0.1</string>
     <string name="chip_coloros">ColorOS 16/17</string>
     <string name="chip_lsposed">API 102</string>
 
@@ -248,8 +248,10 @@
     <string name="btn_update_download">下载更新 APK</string>
     <string name="btn_update_open_repo">打开仓库页面</string>
     <string name="dialog_changelog_title">更新日志</string>
+    <string name="changelog_v101_title">v1.0.1</string>
+    <string name="changelog_v101_body" formatted="false">• 对接独立协议与配置仓 Panda35064/edifier-protocol（catalog/v1/），新增 jsDelivr / Fastly / GitHub 三镜像并发竞速与 manifest.json SHA-256 秒级校验，支持产品目录、系列目录与 OUI／泛用 BLE UUID 过滤规则跨进程热重载\n• 老机型自动回填内置离线 WebP 官图、新机型按需拉取官方 OSS 缓存；热更新支持防抖状态提示与「已是最新配置」反馈\n• 完善 LSPosed / GitHub 双源模块检查更新，修复版本与构建号（bXXXX）解析及对比显示\n• 关于页「作者与致谢」新增 Panda35064 / edifier-protocol 仓库入口，并为维护者 Panda君提供酷安主页与 GitHub 仓库双入口</string>
     <string name="changelog_v100_title">v1.0.0</string>
-    <string name="changelog_v100_body" formatted="false">• 首次发布 EDIFIERPods ColorOS v1.0.0 正式版，基于漫步者官方协议深度适配 EDIFIER Fit900NB Turbo，内置 359 款官方机型图标与 21 个产品系列资料，支持按能力位图动态展开多型号功能\n• 深度整合 ColorOS 原生耳机弹窗、一／二级详情页、流体云胶囊、控制中心电量与音量面板降噪控制，并与原版 SonyPods-ColorOS 完整隔离共存；对接 OPPO 欢律系统级空间音频设置页\n• 按 COUI 17 Living Flow 视觉规范重塑设置页与跨窗口毛玻璃下拉菜单、悬浮确认弹窗（含红色通透材质关机按钮）、平滑胶囊滑块与深浅色官方操控图示，一级面板精简保留快捷档位与头戴式「立即关机」\n• 支持降噪／环境声多档位与三段滑档、独立「开启耳机 LDAC 协议」开关与条件显示 LDAC 采样率（96kHz／44.1·48kHz）、蓝牙编码切换；适配发烧友 4 段参量自定义 EQ（仅开启发烧友模式时显示）\n• 同步官方 OUI 校验与 RSSI 阈值优化防误弹窗策略，并完善官方 Edifier Connect 自动让位、后台连接释放、分类手动指定型号与跨进程调试日志\n• 完善 OPPO 欢律空间音频双向联动：切换空间音频实时同步至耳机端并触发提示音，修复点击「开始试听」误报断开连接，以及返回「声音与降噪」页状态文本即时刷新\n• 修复「模式循环顺序」跨进程同步竞态确保音量面板与快捷切模即时生效；优化蓝牙发现／开盖弹窗实时追踪，已配对耳机自动回连时原地无缝刷新为已连接与电量卡片\n• 新增云端配置与图标库热更新（GitHub / jsDelivr 双源 + 官方 OSS 按需拉取新图 + 跨进程热重载）；完善 LSPosed / GitHub 双源模块检查更新并精准识别构建号</string>
+    <string name="changelog_v100_body" formatted="false">• 首次发布 EDIFIERPods ColorOS v1.0.0 正式版，基于漫步者官方协议深度适配 EDIFIER Fit900NB Turbo，内置 359 款官方机型图标与 21 个产品系列资料，支持按能力位图动态展开多型号功能\n• 深度整合 ColorOS 原生耳机弹窗、一／二级详情页、流体云胶囊、控制中心电量与音量面板降噪控制，并与原版 SonyPods-ColorOS 完整隔离共存；对接 OPPO 欢律系统级空间音频设置页\n• 按 COUI 17 Living Flow 视觉规范重塑设置页与跨窗口毛玻璃下拉菜单、悬浮确认弹窗（含红色通透材质关机按钮）、平滑胶囊滑块与深浅色官方操控图示，一级面板精简保留快捷档位与头戴式「立即关机」\n• 支持降噪／环境声多档位与三段滑档、独立「开启耳机 LDAC 协议」开关与条件显示 LDAC 采样率（96kHz／44.1·48kHz）、蓝牙编码切换；适配发烧友 4 段参量自定义 EQ（仅开启发烧友模式时显示）\n• 同步官方 OUI 校验与 RSSI 阈值优化防误弹窗策略，并完善官方 Edifier Connect 自动让位、后台连接释放、分类手动指定型号与跨进程调试日志\n• 完善 OPPO 欢律空间音频双向联动：切换空间音频实时同步至耳机端并触发提示音，修复点击「开始试听」误报断开连接，以及返回「声音与降噪」页状态文本即时刷新\n• 修复「模式循环顺序」跨进程同步竞态确保音量面板与快捷切模即时生效；优化蓝牙发现／开盖弹窗实时追踪，已配对耳机自动回连时原地无缝刷新为已连接与电量卡片</string>
     <string name="about_debug_mode_title">详细调试日志</string>
     <string name="about_debug_mode_summary">在系统日志记录协议与 Hook 详细信息</string>
     <string name="about_view_logs_title">查看模块状态快照</string>
@@ -261,7 +263,11 @@
     <string name="about_author_title">原作者：o永夜o (@nicochanyo)</string>
     <string name="about_author_summary">原项目作者与 ColorOS 系统整合 · 前往酷安主页</string>
     <string name="about_developer_title">维护者：Panda君 (@Panda35064)</string>
-    <string name="about_developer_summary">漫步者协议适配与 ColorOS 共存版本 · 前往 GitHub 仓库</string>
+    <string name="about_developer_summary">漫步者协议适配与 ColorOS 共存版本 · 酷安主页 / GitHub 仓库</string>
+    <string name="maintainer_link_coolapk">酷安主页</string>
+    <string name="maintainer_link_github">GitHub 仓库</string>
+    <string name="credit_edifier_protocol_title">Panda35064 / edifier-protocol</string>
+    <string name="credit_edifier_protocol_summary">漫步者协议规范与云端设备配置库（MITNC-1.1）· 前往 GitHub</string>
     <string name="credit_sonypods_coloros_title">nicochanyo / sonypods-coloros</string>
     <string name="credit_sonypods_coloros_summary">上游 ColorOS 界面与系统 Hook 基础架构</string>
     <string name="credit_sonypods_title">Mercury000 / SonyPods</string>
@@ -311,6 +317,7 @@
     <string name="toast_restart_failed">重启失败：%1$s</string>
     <string name="toast_syncing_catalog">正在从云端同步漫步者配置与图标库…</string>
     <string name="toast_sync_ok">已同步 %1$d 款机型配置与图标</string>
+    <string name="toast_sync_up_to_date">已是最新配置（%1$d 款机型）</string>
     <string name="toast_sync_failed">更新失败：%1$s</string>
     <string name="toast_custom_art_saved">已应用自定义图标（清除缓存并重启后生效）</string>
     <string name="toast_custom_art_failed">无法读取所选图片</string>

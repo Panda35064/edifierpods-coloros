@@ -43,29 +43,33 @@ public final class EdifierDeviceDetector {
             "C8:24:78", "6C:16:29", "58:F6:58"
     };
 
-    private static final Set<String> OUI_SET = new HashSet<>(Arrays.asList(EDIFIER_OUIS));
+    private static volatile Set<String> sOuiSet = new HashSet<>(Arrays.asList(EDIFIER_OUIS));
 
     /**
      * Standard Bluetooth SIG / non-exclusive BLE UUIDs present in {@code edifier_official_catalog.json}
      * that collide with unrelated consumer BLE devices (phones, TVs, trackers, watches).
      */
-    private static final Set<String> AMBIGUOUS_BLE_UUIDS = new HashSet<>(Arrays.asList(
+    private static volatile Set<String> sAmbiguousBleUuids = new HashSet<>(Arrays.asList(
             "00001800-0000-1000-8000-00805f9b34fb", // Generic Access Profile (DreamPods)
             "00001801-0000-1000-8000-00805f9b34fb", // Generic Attribute
             "0000180a-0000-1000-8000-00805f9b34fb", // Device Information
             "0000180f-0000-1000-8000-00805f9b34fb", // Battery Service
             "0000fe00-0000-1000-8000-00805f9b34fb", // Comfo CC
             "0000fd00-0000-1000-8000-00805f9b34fb", // NeoDots
-            "0000fc00-0000-1000-8000-00805f9b34fb"  // Zero Air 2025版
+            "0000fc00-0000-1000-8000-00805f9b34fb", // Zero Air 2025版
+            "0000f500-0000-1000-8000-00805f9b34fb", // Zero Clip
+            "0000f700-0000-1000-8000-00805f9b34fb", // G2无线版
+            "0000f800-0000-1000-8000-00805f9b34fb", // G2500 BAR
+            "0000fb00-0000-1000-8000-00805f9b34fb"  // Halo Soundbar Max
     ));
 
-    private static final Set<String> GENERIC_NON_MODEL_NAMES = new HashSet<>(Arrays.asList(
+    private static volatile Set<String> sGenericNonModelNames = new HashSet<>(Arrays.asList(
             "BLE", "BT", "BLUETOOTH", "HEADSET", "HEADPHONES", "EARBUDS", "EARPHONE",
             "AUDIO", "DEVICE", "UNKNOWN", "NULL", "EDIFIER", "漫步者"
     ));
 
     /** Known unambiguous Edifier brand/line prefixes (NEVER includes bare "WH", "X3", "X5", "ZERO ", "EVO "). */
-    private static final String[] SAFE_NAME_PREFIXES = {
+    private static volatile String[] sSafeNamePrefixes = {
             "EDIFIER", "漫步者", "FIT900", "FIT800", "FIT700", "FITPODS", "FITCLIP",
             "NEOBUDS", "LOLIPODS", "LOLCLIP", "LOLI3", "COMFOBUDS", "COMFOCLIP",
             "COMFOQ", "COMFOFIT", "COMFORUN", "COMFOC", "AIRPULSE", "HECATE",
@@ -94,7 +98,7 @@ public final class EdifierDeviceDetector {
     }
 
     /** Hard Sony / Apple / competitor exclusion prefixes for dual-module coexistence safety. */
-    private static final String[] EXCLUDED_COMPETITOR_PREFIXES = {
+    private static volatile String[] sExcludedCompetitorPrefixes = {
             "WH-", "WF-", "WI-", "LINKBUDS", "ULT WEAR", "SONY", "PULSE ELITE",
             "PULSE EXPLORE", "INZONE", "AIRPODS", "BEATS", "POWERBEATS", "ENC0",
             "OPPO ENCO", "ONEPLUS BUDS", "REALME BUDS"
@@ -151,9 +155,11 @@ public final class EdifierDeviceDetector {
             this.readUuid = o.optString("read_uuid", "").trim().toLowerCase(Locale.US);
             this.writeUuid = o.optString("write_uuid", "").trim().toLowerCase(Locale.US);
             this.imageUrl = o.optString("image_url", "").trim();
-            this.bundledAsset = o.optString("bundled_asset", "").trim();
+            String rawBundled = o.optString("bundled_asset", "").trim();
+            this.bundledAsset = !rawBundled.isEmpty() ? rawBundled : lookupBundledAsset(this.imageUrl);
             this.controlGuideUrl = o.optString("control_guide_url", "").trim();
-            this.controlGuideAsset = o.optString("control_guide_asset", "").trim();
+            String rawGuideAsset = o.optString("control_guide_asset", "").trim();
+            this.controlGuideAsset = !rawGuideAsset.isEmpty() ? rawGuideAsset : lookupBundledAsset(this.controlGuideUrl);
             this.manualUrl = o.optString("manual_url", "").trim();
             this.descZh = o.optString("desc_zh", "").trim();
             this.highlightsZh = o.optString("highlights_zh", "").trim();
@@ -184,9 +190,124 @@ public final class EdifierDeviceDetector {
     private static volatile Map<String, CatalogProduct> sByCompactName;
     private static volatile Map<String, CatalogProduct> sBySearchUuid;
     private static volatile Map<String, CatalogProduct> sByServiceUuid;
+    private static volatile Map<String, String> sBundledUrlToAsset;
     private static volatile boolean sOverlayChecked;
     private static final Set<String> KNOWN_EDIFIER_MACS = ConcurrentHashMap.newKeySet();
     private static final Object CATALOG_LOCK = new Object();
+
+    private static String lookupBundledAsset(String url) {
+        if (url == null || url.isEmpty()) return "";
+        Map<String, String> map = getBundledUrlToAssetMap();
+        String v = map.get(url);
+        return v != null ? v : "";
+    }
+
+    private static Map<String, String> getBundledUrlToAssetMap() {
+        Map<String, String> map = sBundledUrlToAsset;
+        if (map != null) return map;
+        synchronized (CATALOG_LOCK) {
+            if (sBundledUrlToAsset != null) return sBundledUrlToAsset;
+            Map<String, String> built = new HashMap<>();
+            try (InputStream is = EdifierDeviceDetector.class.getResourceAsStream("/edifier_official_catalog.json")) {
+                if (is != null) {
+                    JSONArray arr = new JSONArray(readStreamUtf8(is));
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String imgUrl = o.optString("image_url", "").trim();
+                        String imgAsset = o.optString("bundled_asset", "").trim();
+                        if (!imgUrl.isEmpty() && !imgAsset.isEmpty()) {
+                            built.put(imgUrl, imgAsset);
+                        }
+                        String gUrl = o.optString("control_guide_url", "").trim();
+                        String gAsset = o.optString("control_guide_asset", "").trim();
+                        if (!gUrl.isEmpty() && !gAsset.isEmpty()) {
+                            built.put(gUrl, gAsset);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            sBundledUrlToAsset = built;
+            return built;
+        }
+    }
+
+    public static void reloadBleFilters(Context ctx) {
+        String raw = readBleFiltersJson(ctx);
+        if (raw == null || raw.isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(raw);
+            Set<String> ouis = readStringSetUpper(obj.optJSONArray("edifier_ouis"));
+            Set<String> amb = readStringSetLower(obj.optJSONArray("ambiguous_ble_uuids"));
+            Set<String> generic = readStringSetUpper(obj.optJSONArray("generic_non_model_names"));
+            String[] safe = readStringArrayUpper(obj.optJSONArray("safe_name_prefixes"));
+            String[] excluded = readStringArrayUpper(obj.optJSONArray("excluded_competitor_prefixes"));
+            if (!ouis.isEmpty()) sOuiSet = ouis;
+            if (!amb.isEmpty()) sAmbiguousBleUuids = amb;
+            if (!generic.isEmpty()) sGenericNonModelNames = generic;
+            if (safe.length > 0) sSafeNamePrefixes = safe;
+            if (excluded.length > 0) sExcludedCompetitorPrefixes = excluded;
+            XposedCompat.debug("BLE filters reloaded: ouis=" + sOuiSet.size()
+                    + " ambUuids=" + sAmbiguousBleUuids.size()
+                    + " safePrefixes=" + sSafeNamePrefixes.length);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String readBleFiltersJson(Context ctx) {
+        if (ctx == null) return null;
+        if (ConfigStore.PKG_NAME.equals(ctx.getPackageName())) {
+            try {
+                File f = EdifierModelImageManager.getBleFiltersFile(ctx);
+                if (f != null && f.exists() && f.length() > 0) {
+                    try (FileInputStream fis = new FileInputStream(f)) {
+                        return readStreamUtf8(fis);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        } else {
+            try (InputStream is = ctx.getContentResolver().openInputStream(
+                    EdifierAssetProvider.buildCatalogUri("ble_filters"))) {
+                if (is != null) {
+                    return readStreamUtf8(is);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static Set<String> readStringSetUpper(JSONArray arr) {
+        Set<String> out = new HashSet<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            String s = arr.optString(i, "").trim().toUpperCase(Locale.US);
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
+    }
+
+    private static Set<String> readStringSetLower(JSONArray arr) {
+        Set<String> out = new HashSet<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            String s = arr.optString(i, "").trim().toLowerCase(Locale.US);
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
+    }
+
+    private static String[] readStringArrayUpper(JSONArray arr) {
+        if (arr == null) return new String[0];
+        List<String> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            String s = arr.optString(i, "").trim().toUpperCase(Locale.US);
+            if (!s.isEmpty()) list.add(s);
+        }
+        return list.toArray(new String[0]);
+    }
 
     private EdifierDeviceDetector() {
     }
@@ -244,11 +365,14 @@ public final class EdifierDeviceDetector {
     }
 
     public static void reloadCatalog(Context ctx) {
+        reloadBleFilters(ctx);
         String raw = readCatalogJson(ctx);
         if (raw == null || raw.isEmpty()) {
             ensureCatalogLoaded();
             return;
         }
+        // Ensure bundled URL -> asset map is initialized BEFORE parsing pure remote products.json
+        getBundledUrlToAssetMap();
         List<CatalogProduct> list = new ArrayList<>();
         Map<String, CatalogProduct> byName = new HashMap<>();
         Map<String, CatalogProduct> bySearch = new HashMap<>();
@@ -398,7 +522,7 @@ public final class EdifierDeviceDetector {
         if (rawName == null) return false;
         String up = rawName.trim().toUpperCase(Locale.US);
         if (up.isEmpty()) return false;
-        for (String pfx : EXCLUDED_COMPETITOR_PREFIXES) {
+        for (String pfx : sExcludedCompetitorPrefixes) {
             if (up.startsWith(pfx)) {
                 return true;
             }
@@ -418,14 +542,14 @@ public final class EdifierDeviceDetector {
             return false;
         }
         String pfx = mac.trim().toUpperCase(Locale.US).substring(0, 8);
-        return OUI_SET.contains(pfx);
+        return sOuiSet.contains(pfx);
     }
 
     public static boolean isAmbiguousBleUuid(String uuidStr) {
         if (uuidStr == null || uuidStr.trim().isEmpty()) {
             return true;
         }
-        return AMBIGUOUS_BLE_UUIDS.contains(uuidStr.trim().toLowerCase(Locale.US));
+        return sAmbiguousBleUuids.contains(uuidStr.trim().toLowerCase(Locale.US));
     }
 
     public static boolean isGenericNonModelName(String raw) {
@@ -437,7 +561,7 @@ public final class EdifierDeviceDetector {
             return true;
         }
         String up = s.toUpperCase(Locale.US);
-        return GENERIC_NON_MODEL_NAMES.contains(up);
+        return sGenericNonModelNames.contains(up);
     }
 
     /**
@@ -696,7 +820,7 @@ public final class EdifierDeviceDetector {
             return false;
         }
         String up = trimmed.toUpperCase(Locale.US);
-        for (String pfx : SAFE_NAME_PREFIXES) {
+        for (String pfx : sSafeNamePrefixes) {
             if (up.startsWith(pfx)) {
                 return true;
             }

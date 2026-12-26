@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
     private static final String KEY_LAST_SHOWN_CHANGELOG_VER = "last_shown_changelog_ver";
     private static final String URL_GITHUB = "https://github.com/Panda35064/edifierpods-coloros";
     private static final String URL_GITHUB_RELEASES = URL_GITHUB + "/releases";
+    private static final String URL_EDIFIER_PROTOCOL = "https://github.com/Panda35064/edifier-protocol";
     private static final String URL_UPSTREAM_SONYPODS_COLOROS = "https://github.com/nicochanyo/sonypods-coloros";
     private static final String URL_SONYPODS = "https://github.com/Mercury000/SonyPods";
     private static final String URL_HUAWEIPODS = "https://github.com/ByteJuno/HuaweiPods-ColorOS";
@@ -102,6 +103,7 @@ public class MainActivity extends Activity {
     private static final String GITHUB_LSP_RELEASES_PAGE_URL = "https://github.com/Xposed-Modules-Repo/io.github.panda35064.edifierpods/releases";
     private static final String GITHUB_SOURCE_LATEST_API_URL = "https://api.github.com/repos/Panda35064/edifierpods-coloros/releases/latest";
     private static final String UID_AUTHOR = "25380289";
+    private static final String UID_MAINTAINER = "3656913";
     private static final String ACTION_COLOROS_DETAIL_PANEL = "com.oplus.mydevices.ACTION_DEVICE_DETAILED_PANEL";
     private static final String PKG_MYDEVICES = "com.heytap.mydevices";
     private static final long SLIDER_SYNC_DELAY_MS = 250L;
@@ -363,6 +365,9 @@ public class MainActivity extends Activity {
         if (EdifierModelImageManager.getCatalogFile(this).exists()) {
             EdifierDeviceDetector.getCatalog(this);
             EdifierModelImageManager.getSeriesCatalog(this);
+        }
+        if (EdifierModelImageManager.getBleFiltersFile(this).exists()) {
+            EdifierDeviceDetector.reloadBleFilters(this);
         }
         bindViews();
         applyInsetsPadding();
@@ -1255,8 +1260,26 @@ public class MainActivity extends Activity {
         findViewById(R.id.rowAboutResetAll).setOnClickListener(v -> showResetAllDialog());
 
         View rowDev = findViewById(R.id.rowAboutDeveloper);
-        if (rowDev != null) rowDev.setOnClickListener(v -> openUrl(URL_GITHUB));
+        if (rowDev != null) {
+            CouiBottomSheet.trackTouchPoint(rowDev);
+            rowDev.setOnClickListener(v -> {
+                String[] opts = new String[]{
+                        getString(R.string.maintainer_link_coolapk),
+                        getString(R.string.maintainer_link_github)
+                };
+                CouiBottomSheet.showPopupMenu(this, v, CouiBottomSheet.Palette.fromModuleTheme(this),
+                        opts, -1, which -> {
+                            if (which == 0) {
+                                openCoolapkProfile(UID_MAINTAINER);
+                            } else if (which == 1) {
+                                openUrl(URL_GITHUB);
+                            }
+                        });
+            });
+        }
         findViewById(R.id.rowAboutAuthor).setOnClickListener(v -> openCoolapkProfile(UID_AUTHOR));
+        View rowProto = findViewById(R.id.rowCreditEdifierProtocol);
+        if (rowProto != null) rowProto.setOnClickListener(v -> openUrl(URL_EDIFIER_PROTOCOL));
         View rowUp = findViewById(R.id.rowCreditSonyPodsColorOs);
         if (rowUp != null) rowUp.setOnClickListener(v -> openUrl(URL_UPSTREAM_SONYPODS_COLOROS));
         findViewById(R.id.rowCreditSonyPods).setOnClickListener(v -> openUrl(URL_SONYPODS));
@@ -1519,7 +1542,8 @@ public class MainActivity extends Activity {
                 refreshHeadsetStateUi();
                 try { syncingToast.cancel(); } catch (Throwable ignored) {}
                 if (finalRes.ok) {
-                    Toast.makeText(this, getString(R.string.toast_sync_ok, finalRes.count), Toast.LENGTH_SHORT).show();
+                    int msgRes = finalRes.upToDate ? R.string.toast_sync_up_to_date : R.string.toast_sync_ok;
+                    Toast.makeText(this, getString(msgRes, finalRes.count), Toast.LENGTH_SHORT).show();
                 } else {
                     Toast.makeText(this, getString(R.string.toast_sync_failed, finalRes.message), Toast.LENGTH_LONG).show();
                 }
@@ -3841,9 +3865,11 @@ public class MainActivity extends Activity {
         sheet.card.addView(scroll, scrollLp);
 
         int[] verTitles = new int[]{
+                R.string.changelog_v101_title,
                 R.string.changelog_v100_title
         };
         int[] verBodies = new int[]{
+                R.string.changelog_v101_body,
                 R.string.changelog_v100_body
         };
         for (int i = 0; i < verTitles.length; i++) {

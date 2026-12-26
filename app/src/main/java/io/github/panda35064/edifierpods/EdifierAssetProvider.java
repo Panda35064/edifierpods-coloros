@@ -284,6 +284,8 @@ public final class EdifierAssetProvider extends ContentProvider {
                 f = EdifierModelImageManager.getCatalogFile(ctx);
             } else if ("series".equals(sub)) {
                 f = EdifierModelImageManager.getSeriesCatalogFile(ctx);
+            } else if ("ble_filters".equals(sub)) {
+                f = EdifierModelImageManager.getBleFiltersFile(ctx);
             }
             if (f != null && f.exists() && f.length() > 0) {
                 return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);

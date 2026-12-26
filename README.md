@@ -70,7 +70,7 @@
 
 **EDIFIERPods ColorOS** 是基于 **[nicochanyo/sonypods-coloros](https://github.com/nicochanyo/sonypods-coloros)** 架构移植的 **漫步者 (EDIFIER)** 耳机原生系统整合模块，运行于 **ColorOS 16 / 17** 与 **LibXposed API 102**。
 
-项目重点深度适配 **`EDIFIER Fit900NB Turbo`（#610）**，同时内置从官方 **Edifier Connect v8.5.8** 整理而来的 **359 款产品目录**、**21 个产品系列** 与 **1,537 张离线 WebP 官图与操控图示**（约 8 MB），支持依据 `0xEC 0xD8` 能力位图动态适配多型号功能，并实现与原版 `SonyPods-ColorOS` 完全隔离共存。
+项目重点深度适配 **`EDIFIER Fit900NB Turbo`（#610）**，内置从官方 **Edifier Connect v8.5.8** 整理而来的 **359 款产品目录**、**21 个产品系列** 与 **1,537 张离线 WebP 官图与操控图示**（约 8 MB），并接入独立协议与配置仓 **[Panda35064/edifier-protocol](https://github.com/Panda35064/edifier-protocol)** 实现免重装云端配置与 BLE 过滤规则热更新，同时与原版 `SonyPods-ColorOS` 完全隔离共存。
 
 ### 核心特性
 
@@ -218,9 +218,10 @@
 <!-- 联系我们 -->
 ## 联系我们
 
-**维护者**：Panda君 - [@Panda35064](https://github.com/Panda35064)
+**维护者**：Panda君 - [酷安主页](https://www.coolapk.com/u/3656913) · [@Panda35064](https://github.com/Panda35064)
 
 项目链接: [https://github.com/Panda35064/edifierpods-coloros](https://github.com/Panda35064/edifierpods-coloros)
+协议与配置仓: [https://github.com/Panda35064/edifier-protocol](https://github.com/Panda35064/edifier-protocol)
 
 <p align="right">(<a href="#top">返回顶部</a>)</p>
 
@@ -230,6 +231,7 @@
 本项目严格保留原作者全部署名，并衷心感谢以下开源项目与资源：
 
 * **原作者**：**o永夜o (@nicochanyo)**（酷安 UID `25380289`）— 原项目 [nicochanyo/sonypods-coloros](https://github.com/nicochanyo/sonypods-coloros)
+* [Panda35064 / edifier-protocol](https://github.com/Panda35064/edifier-protocol) — 漫步者协议规范与云端设备配置目录（MITNC-1.1）
 * [Mercury000 / SonyPods](https://github.com/Mercury000/SonyPods)
 * [ByteJuno / HuaweiPods-ColorOS](https://github.com/ByteJuno/HuaweiPods-ColorOS)
 * **COUI-Kit** — ColorOS / COUI 17 视觉规范参考
