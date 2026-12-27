@@ -83,6 +83,7 @@ public final class ColorOsMyDevicesHook {
     }
 
     private static final ThreadLocal<SonyCtx> TLS_SONY = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> TLS_SILENT_CAPSULE_REFRESH = new ThreadLocal<>();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static final ConcurrentHashMap<String, Boolean> BG_DARK_CACHE = new ConcurrentHashMap<>();
     private static final long POPUP_LAUNCH_CACHE_TTL_MS = 30_000L;
@@ -633,11 +634,20 @@ public final class ColorOsMyDevicesHook {
                         param.setResult(null);
                         return;
                     }
+                    long nowMs = SystemClock.elapsedRealtime();
+                    boolean silentRefresh = Boolean.TRUE.equals(TLS_SILENT_CAPSULE_REFRESH.get());
+                    boolean isFreshConnect = !mac.equalsIgnoreCase(sLastCapsuleMac)
+                            || (nowMs - sLastCapsuleMs) >= 3000L;
+                    if (!silentRefresh && isFreshConnect && param.args.length > 5 && param.args[5] instanceof Boolean
+                            && !Boolean.TRUE.equals(param.args[5])) {
+                        param.args[5] = Boolean.TRUE;
+                        XposedCompat.log("Fluid Cloud connect -> forcing SHOW_PANEL (expanded banner first) for " + model);
+                    }
                     sLastCapsuleHelper = param.thisObject;
                     sLastCapsuleMac = mac;
                     sLastCapsuleModel = model;
                     sLastCapsuleName = name;
-                    sLastCapsuleMs = SystemClock.elapsedRealtime();
+                    sLastCapsuleMs = nowMs;
                     sLastCapsuleBothEars = EdifierDeviceDetector.isEdifierOverEarModel(model)
                             || (bat != null && bat.length >= 2 && bat[0] > 0 && bat[1] > 0);
                 }
@@ -2124,8 +2134,13 @@ public final class ColorOsMyDevicesHook {
             Method showM = findMethod(helper.getClass(), "f",
                     String.class, String.class, String.class, int[].class, boolean.class, boolean.class);
             if (showM != null) {
-                showM.invoke(helper, mac, model, name, fullBat, false, false);
-                XposedCompat.log("Re-dispatched Fluid Cloud capsule with dual-earbud battery for " + model);
+                TLS_SILENT_CAPSULE_REFRESH.set(Boolean.TRUE);
+                try {
+                    showM.invoke(helper, mac, model, name, fullBat, false, false);
+                    XposedCompat.log("Re-dispatched Fluid Cloud capsule with dual-earbud battery for " + model);
+                } finally {
+                    TLS_SILENT_CAPSULE_REFRESH.remove();
+                }
             }
         } catch (Throwable t) {
             XposedCompat.debug("maybeRefreshCapsuleWhenSecondEarJoins failed: " + t.getMessage());

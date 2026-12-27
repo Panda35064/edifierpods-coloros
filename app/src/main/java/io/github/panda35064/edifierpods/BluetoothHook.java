@@ -64,6 +64,9 @@ public final class BluetoothHook {
     private static volatile Runnable sPendingHandoverResume;
     private static final long HANDOVER_RESUME_DEBOUNCE_MS = 1500L;
     private static volatile String sActiveMac = "";
+    private static volatile String sLastLoggedCodecKey = "";
+    private static volatile String sLastAutoSyncedCodecKey = "";
+    private static volatile Runnable sPendingSampleRateSync;
     private static volatile long sLastPopupMs;
     private static volatile long sDismissSuppressUntilMs;
     private static volatile boolean sBleScanActive;
@@ -144,6 +147,20 @@ public final class BluetoothHook {
                         }
                         ColorOsNativeAirPodsBridge.ensureExtHooksFromCache();
                         scheduleProbeBurst(300L, 2000L);
+                    }
+                });
+                XposedCompat.hookAllMethods(a2dpCls, "codecConfigUpdated", new XposedCompat.XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                        if (param.args == null || param.args.length < 1 || !(param.args[0] instanceof BluetoothDevice)) {
+                            return;
+                        }
+                        BluetoothDevice dev = (BluetoothDevice) param.args[0];
+                        if (SESSIONS.containsKey(safeAddress(dev)) || EdifierDeviceDetector.isEdifierDevice(dev)) {
+                            BluetoothCodecStatus st = (param.args.length >= 2 && param.args[1] instanceof BluetoothCodecStatus)
+                                    ? (BluetoothCodecStatus) param.args[1] : null;
+                            publishCodecState(dev, st);
+                        }
                     }
                 });
                 XposedCompat.hookAllMethods(a2dpCls, "connectionStateChanged", new XposedCompat.XC_MethodHook() {
@@ -374,6 +391,11 @@ public final class BluetoothHook {
         sActiveMac = mac;
         EdifierDeviceDetector.markKnownEdifier(mac);
         publishCodecState(dev);
+        MAIN_HANDLER.postDelayed(() -> {
+            if (SESSIONS.containsKey(mac)) {
+                publishCodecState(dev);
+            }
+        }, 2500L);
 
         EdifierSession existing = SESSIONS.get(mac);
         if (existing != null) {
@@ -390,6 +412,9 @@ public final class BluetoothHook {
             if (st.connected || mac.equalsIgnoreCase(sActiveMac)) {
                 ConfigStore.writeGlobalState(sContext, st);
             }
+            if (st.connected && (st.hdLhdcMode > 0 || st.lhdcMode > 0 || st.hdCodecMode > 0 || st.ldacMode > 0)) {
+                scheduleAutoSyncA2dpSampleRate(dev, st);
+            }
         });
         SESSIONS.put(mac, session);
         updateBleScanState();
@@ -399,9 +424,21 @@ public final class BluetoothHook {
         session.start();
     }
 
+    private static void cancelPendingSampleRateSync() {
+        Runnable r = sPendingSampleRateSync;
+        if (r != null) {
+            MAIN_HANDLER.removeCallbacks(r);
+            sPendingSampleRateSync = null;
+        }
+    }
+
     private static void detachDevice(BluetoothDevice dev) {
         if (dev == null) return;
         String mac = safeAddress(dev);
+        cancelPendingSampleRateSync();
+        if (sLastAutoSyncedCodecKey.startsWith(mac + "|")) {
+            sLastAutoSyncedCodecKey = "";
+        }
         ColorOsNativeAirPodsBridge.clearDevice(dev, mac);
         EdifierSession session = SESSIONS.remove(mac);
         if (session != null) {
@@ -414,6 +451,7 @@ public final class BluetoothHook {
                 sActiveMac = next.getKey();
                 ConfigStore.writeGlobalState(sContext, next.getValue().getStateSnapshot());
             } else {
+                sLastLoggedCodecKey = "";
                 ConfigStore.HeadsetState off = new ConfigStore.HeadsetState();
                 off.connected = false;
                 ConfigStore.writeGlobalState(sContext, off);
@@ -424,6 +462,8 @@ public final class BluetoothHook {
     }
 
     private static void closeAllSessions() {
+        cancelPendingSampleRateSync();
+        sLastAutoSyncedCodecKey = "";
         for (EdifierSession s : SESSIONS.values()) {
             s.close();
         }
@@ -621,16 +661,91 @@ public final class BluetoothHook {
 
     // ==================== Codec Helpers ====================
 
-    private static void publishCodecState(BluetoothDevice dev) {
+    private static final String EXTRA_CODEC_STATUS_COMPAT = "android.bluetooth.extra.CODEC_STATUS";
+
+    private static String extractCodecName(BluetoothCodecConfig cc) {
+        if (cc == null) return "";
+        try {
+            Method m = cc.getClass().getMethod("getCodecName");
+            Object res = m.invoke(cc);
+            if (res instanceof String && !((String) res).trim().isEmpty()) {
+                return ((String) res).replace('|', ' ').trim();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method mExt = cc.getClass().getMethod("getExtendedCodecType");
+            Object ext = mExt.invoke(cc);
+            if (ext != null) {
+                Method mName = ext.getClass().getMethod("getCodecName");
+                Object res = mName.invoke(ext);
+                if (res instanceof String && !((String) res).trim().isEmpty()) {
+                    return ((String) res).replace('|', ' ').trim();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return ConfigStore.codecDisplayName(cc.getCodecType());
+    }
+
+    private static boolean isLhdcCodecConfig(BluetoothCodecConfig cc) {
+        if (cc == null) return false;
+        String name = extractCodecName(cc);
+        if (!name.isEmpty()) {
+            String u = name.toUpperCase(Locale.US);
+            if (u.contains("LHDC") || u.contains("LLAC")) return true;
+        }
+        try {
+            String raw = cc.toString();
+            if (raw != null) {
+                String u = raw.toUpperCase(Locale.US);
+                if (u.contains("LHDC") || u.contains("LLAC")) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return ConfigStore.isLhdcCodecType(cc.getCodecType());
+    }
+
+    private static BluetoothCodecStatus fetchCodecStatus(BluetoothDevice dev) {
         Object provider = sA2dpProxy != null ? sA2dpProxy : sA2dpService;
-        if (provider == null || dev == null) return;
+        if (provider == null || dev == null) return null;
         try {
             Method getStatus = provider.getClass().getMethod("getCodecStatus", BluetoothDevice.class);
-            BluetoothCodecStatus status = (BluetoothCodecStatus) getStatus.invoke(provider, dev);
+            return (BluetoothCodecStatus) getStatus.invoke(provider, dev);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void publishCodecState(BluetoothDevice dev) {
+        publishCodecState(dev, null);
+    }
+
+    private static void publishCodecState(BluetoothDevice dev, BluetoothCodecStatus overrideStatus) {
+        if (dev == null) return;
+        try {
+            BluetoothCodecStatus status = (overrideStatus != null && overrideStatus.getCodecConfig() != null)
+                    ? overrideStatus : fetchCodecStatus(dev);
             if (status == null || status.getCodecConfig() == null) return;
-            int active = status.getCodecConfig().getCodecType();
-            boolean ldac = false;
-            boolean aac = false;
+            BluetoothCodecConfig cur = status.getCodecConfig();
+            int active = cur.getCodecType();
+            int sampleRate = cur.getSampleRate();
+            int bits = cur.getBitsPerSample();
+            String activeName = extractCodecName(cur);
+
+            boolean ldac = active == ConfigStore.CODEC_LDAC;
+            boolean aac = active == ConfigStore.CODEC_AAC;
+            boolean lhdc = isLhdcCodecConfig(cur);
+            int lhdcType = lhdc ? active : -1;
+            String lhdcName = lhdc ? activeName : "";
+            int activeSelectableRates = 0;
+            int activeSelectableBits = 0;
+            long activeSpec1 = 0L;
+            try {
+                activeSpec1 = cur.getCodecSpecific1();
+            } catch (Throwable ignored) {
+            }
+
             List<BluetoothCodecConfig> selectable = status.getCodecsSelectableCapabilities();
             if (selectable != null) {
                 for (BluetoothCodecConfig cc : selectable) {
@@ -638,11 +753,120 @@ public final class BluetoothHook {
                     int t = cc.getCodecType();
                     if (t == ConfigStore.CODEC_LDAC) ldac = true;
                     if (t == ConfigStore.CODEC_AAC) aac = true;
+                    if (t == active || (lhdc && isLhdcCodecConfig(cc))) {
+                        activeSelectableRates |= cc.getSampleRate();
+                        activeSelectableBits |= cc.getBitsPerSample();
+                    }
+                    if (isLhdcCodecConfig(cc)) {
+                        lhdc = true;
+                        if (!isLhdcCodecConfig(cur)) {
+                            if (t >= lhdcType) {
+                                lhdcType = t;
+                                String n = extractCodecName(cc);
+                                if (!n.isEmpty()) lhdcName = n;
+                            }
+                        } else if (t == active) {
+                            lhdcType = active;
+                            if (lhdcName.isEmpty()) lhdcName = extractCodecName(cc);
+                        }
+                    }
                 }
             }
-            ConfigStore.writeGlobalCodecState(sContext, safeAddress(dev), active, ldac, aac);
+            if (lhdc && lhdcName.isEmpty()) {
+                lhdcName = ConfigStore.codecDisplayName(lhdcType);
+                if (lhdcName.isEmpty()) lhdcName = "LHDC";
+            }
+
+            String mac = safeAddress(dev);
+            ConfigStore.writeGlobalCodecState(sContext, mac, active, ldac, aac,
+                    lhdc, lhdcType, sampleRate, bits, activeName, lhdcName);
+
+            String logKey = mac + "|" + active + "|" + sampleRate + "|" + bits
+                    + "|" + activeSelectableRates + "|" + ldac + "|" + lhdc + "|" + aac;
+            if (!logKey.equals(sLastLoggedCodecKey)) {
+                sLastLoggedCodecKey = logKey;
+                String rateStr = ConfigStore.sampleRateDisplayName(sampleRate);
+                String bitsStr = ConfigStore.bitsPerSampleDisplayName(bits);
+                XposedCompat.log("A2DP codec status: "
+                        + (activeName.isEmpty() ? ("type=" + active) : activeName)
+                        + " (type=" + active + ")"
+                        + " rate=" + (rateStr.isEmpty() ? "unknown" : rateStr)
+                        + "(0x" + Integer.toHexString(sampleRate) + ")"
+                        + " bits=" + (bitsStr.isEmpty() ? "unknown" : bitsStr)
+                        + " availRates=0x" + Integer.toHexString(activeSelectableRates)
+                        + " availBits=0x" + Integer.toHexString(activeSelectableBits)
+                        + " spec1=0x" + Long.toHexString(activeSpec1)
+                        + " [selectable: LDAC=" + ldac
+                        + " LHDC=" + lhdc + "(" + lhdcType + "/" + lhdcName + ")"
+                        + " AAC=" + aac + "]");
+            }
         } catch (Throwable ignored) {
         }
+    }
+
+    static int computeDesiredA2dpSampleRate(
+            ConfigStore.HeadsetState st, int activeCodecType, boolean activeIsLhdc) {
+        if (st == null || !st.connected) return 0;
+        if (activeIsLhdc) {
+            int lhdcMode = (st.supportsHdCodec && st.hdLhdcMode > 0)
+                    ? st.hdLhdcMode
+                    : (st.lhdcMode > 0 ? st.lhdcMode : st.hdLhdcMode);
+            if (lhdcMode <= 0) return 0;
+            if (st.supportsHdCodec && st.hdCodecGroup > 0) {
+                EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(st.hdCodecGroup);
+                if (spec.lhdcLabels != null && spec.lhdcLabels.length <= 2) {
+                    return 0;
+                }
+                if (spec.lhdcLabels != null && lhdcMode < spec.lhdcLabels.length) {
+                    String lbl = spec.lhdcLabels[lhdcMode];
+                    if (lbl != null) {
+                        if (lbl.contains("192")) return 0x20;
+                        if (lbl.contains("96")) return 0x08;
+                        if (lbl.contains("48")) return 0x02;
+                        return 0;
+                    }
+                }
+            }
+            if (lhdcMode == 3) return 0x20;
+            if (lhdcMode == 2) return 0x08;
+            if (lhdcMode == 1) return 0x02;
+            return 0;
+        }
+        if (activeCodecType == ConfigStore.CODEC_LDAC) {
+            if (st.supportsHdCodec && st.hdCodecMode > 0) {
+                return st.hdCodecMode == 2 ? 0x08 : (st.hdCodecMode == 1 ? 0x02 : 0);
+            }
+            if (st.supportsLdac && st.ldacMode > 0) {
+                return st.ldacMode == 1 ? 0x08 : (st.ldacMode == 2 ? 0x02 : 0);
+            }
+        }
+        return 0;
+    }
+
+    private static void scheduleAutoSyncA2dpSampleRate(
+            final BluetoothDevice dev, final ConfigStore.HeadsetState st) {
+        if (dev == null || st == null || !st.connected) return;
+        final String mac = safeAddress(dev);
+        if (mac.isEmpty()) return;
+        cancelPendingSampleRateSync();
+        Runnable task = () -> {
+            sPendingSampleRateSync = null;
+            if (!SESSIONS.containsKey(mac) || sHandoverActive) return;
+            BluetoothCodecStatus status = fetchCodecStatus(dev);
+            if (status == null || status.getCodecConfig() == null) return;
+            BluetoothCodecConfig cur = status.getCodecConfig();
+            int desired = computeDesiredA2dpSampleRate(st, cur.getCodecType(), isLhdcCodecConfig(cur));
+            if (desired <= 0 || cur.getSampleRate() == desired) return;
+            String syncKey = mac + "|" + cur.getCodecType() + "|" + desired;
+            if (syncKey.equals(sLastAutoSyncedCodecKey)) return;
+            sLastAutoSyncedCodecKey = syncKey;
+            XposedCompat.log("Auto-syncing A2DP sample rate for " + st.effectiveModelName()
+                    + ": current=0x" + Integer.toHexString(cur.getSampleRate())
+                    + " -> target=0x" + Integer.toHexString(desired));
+            applyA2dpCodec(mac, cur.getCodecType(), desired);
+        };
+        sPendingSampleRateSync = task;
+        MAIN_HANDLER.postDelayed(task, 1200L);
     }
 
     private static void applyA2dpCodec(String mac, int codecType, int sampleRate) {
@@ -683,21 +907,115 @@ public final class BluetoothHook {
             } catch (Throwable t) {
                 XposedCompat.debug("setOptionalCodecsEnabled warning: " + t.getMessage());
             }
+            BluetoothCodecStatus curStatus = fetchCodecStatus(target);
+            BluetoothCodecConfig curCfg = (curStatus != null) ? curStatus.getCodecConfig() : null;
+            BluetoothCodecConfig matchCap = null;
+            if (curStatus != null && curStatus.getCodecsSelectableCapabilities() != null) {
+                for (BluetoothCodecConfig cc : curStatus.getCodecsSelectableCapabilities()) {
+                    if (cc == null) continue;
+                    if (cc.getCodecType() == codecType) {
+                        matchCap = cc;
+                        break;
+                    }
+                }
+                if (matchCap == null && ConfigStore.isLhdcCodecType(codecType)) {
+                    for (BluetoothCodecConfig cc : curStatus.getCodecsSelectableCapabilities()) {
+                        if (cc != null && isLhdcCodecConfig(cc)) {
+                            matchCap = cc;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            int availRates = matchCap != null ? matchCap.getSampleRate() : 0;
+            int effectiveRate = sampleRate;
+            if (effectiveRate > 0 && availRates != 0 && (availRates & effectiveRate) == 0) {
+                if (effectiveRate == 0x20 && (availRates & 0x08) != 0) {
+                    XposedCompat.log("Requested 192 kHz not in A2DP availRates=0x"
+                            + Integer.toHexString(availRates) + "; falling back to 96 kHz");
+                    effectiveRate = 0x08;
+                } else if ((availRates & 0x02) != 0) {
+                    XposedCompat.log("Requested sampleRate=0x" + Integer.toHexString(effectiveRate)
+                            + " not in A2DP availRates=0x" + Integer.toHexString(availRates)
+                            + "; falling back to 48 kHz");
+                    effectiveRate = 0x02;
+                }
+            }
+
             BluetoothCodecConfig.Builder b = new BluetoothCodecConfig.Builder()
                     .setCodecType(codecType)
                     .setCodecPriority(1_000_000);
-            if (sampleRate > 0) {
-                b.setSampleRate(sampleRate);
+            try {
+                BluetoothCodecConfig extSrc = matchCap != null ? matchCap
+                        : (curCfg != null && curCfg.getCodecType() == codecType ? curCfg : null);
+                if (extSrc != null) {
+                    Method getExt = extSrc.getClass().getMethod("getExtendedCodecType");
+                    Object extType = getExt.invoke(extSrc);
+                    if (extType != null) {
+                        Method setExt = b.getClass().getMethod("setExtendedCodecType", extType.getClass());
+                        setExt.invoke(b, extType);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+
+            int bits = 0;
+            if (curCfg != null && curCfg.getCodecType() == codecType && curCfg.getBitsPerSample() != 0) {
+                bits = curCfg.getBitsPerSample();
+            } else if (matchCap != null) {
+                int capBits = matchCap.getBitsPerSample();
+                if ((capBits & BluetoothCodecConfig.BITS_PER_SAMPLE_24) != 0) {
+                    bits = BluetoothCodecConfig.BITS_PER_SAMPLE_24;
+                } else if ((capBits & BluetoothCodecConfig.BITS_PER_SAMPLE_32) != 0) {
+                    bits = BluetoothCodecConfig.BITS_PER_SAMPLE_32;
+                } else if ((capBits & BluetoothCodecConfig.BITS_PER_SAMPLE_16) != 0) {
+                    bits = BluetoothCodecConfig.BITS_PER_SAMPLE_16;
+                }
+            }
+            if (bits > 0) {
+                b.setBitsPerSample(bits);
+            }
+
+            int chMode = (curCfg != null && curCfg.getCodecType() == codecType && curCfg.getChannelMode() != 0)
+                    ? curCfg.getChannelMode()
+                    : BluetoothCodecConfig.CHANNEL_MODE_STEREO;
+            b.setChannelMode(chMode);
+
+            long s1 = 0L, s2 = 0L, s3 = 0L, s4 = 0L;
+            BluetoothCodecConfig specSrc = (curCfg != null && curCfg.getCodecType() == codecType)
+                    ? curCfg : matchCap;
+            if (specSrc != null) {
+                try { s1 = specSrc.getCodecSpecific1(); } catch (Throwable ignored) {}
+                try { s2 = specSrc.getCodecSpecific2(); } catch (Throwable ignored) {}
+                try { s3 = specSrc.getCodecSpecific3(); } catch (Throwable ignored) {}
+                try { s4 = specSrc.getCodecSpecific4(); } catch (Throwable ignored) {}
+            }
+            if (s1 != 0L) b.setCodecSpecific1(s1);
+            if (s2 != 0L) b.setCodecSpecific2(s2);
+            if (s3 != 0L) b.setCodecSpecific3(s3);
+            if (s4 != 0L) b.setCodecSpecific4(s4);
+
+            if (effectiveRate > 0) {
+                b.setSampleRate(effectiveRate);
             }
             BluetoothCodecConfig cfg = b.build();
             Method setCfg = service.getClass().getMethod(
                     "setCodecConfigPreference", BluetoothDevice.class, BluetoothCodecConfig.class);
             setCfg.invoke(service, target, cfg);
             XposedCompat.log("Applied A2DP codec=" + ConfigStore.codecDisplayName(codecType)
-                    + " sampleRate=" + sampleRate + " via " + service.getClass().getSimpleName());
+                    + " (type=" + codecType + ")"
+                    + " reqRate=0x" + Integer.toHexString(sampleRate)
+                    + " effRate=0x" + Integer.toHexString(effectiveRate)
+                    + " availRates=0x" + Integer.toHexString(availRates)
+                    + " bits=0x" + Integer.toHexString(bits)
+                    + " ch=0x" + Integer.toHexString(chMode)
+                    + " spec1=0x" + Long.toHexString(s1)
+                    + " via " + service.getClass().getSimpleName());
             final BluetoothDevice finalTarget = target;
             MAIN_HANDLER.postDelayed(() -> publishCodecState(finalTarget), 600L);
             MAIN_HANDLER.postDelayed(() -> publishCodecState(finalTarget), 1600L);
+            MAIN_HANDLER.postDelayed(() -> publishCodecState(finalTarget), 3000L);
         } catch (Throwable t) {
             XposedCompat.log("setCodecConfigPreference failed: " + t.getMessage());
         }
@@ -753,8 +1071,13 @@ public final class BluetoothHook {
                     detachDevice(dev);
                 }
             } else if (ACTION_A2DP_CODEC_CONFIG_CHANGED.equals(action)) {
-                if (dev != null && SESSIONS.containsKey(safeAddress(dev))) {
-                    publishCodecState(dev);
+                if (dev != null && (SESSIONS.containsKey(safeAddress(dev)) || EdifierDeviceDetector.isEdifierDevice(dev))) {
+                    BluetoothCodecStatus intentStatus = null;
+                    try {
+                        intentStatus = intent.getParcelableExtra(EXTRA_CODEC_STATUS_COMPAT);
+                    } catch (Throwable ignored) {
+                    }
+                    publishCodecState(dev, intentStatus);
                 }
             } else if (ACTION_BATTERY_LEVEL_CHANGED.equals(action)) {
                 if (dev != null && EdifierDeviceDetector.isEdifierDevice(dev)
@@ -920,6 +1243,8 @@ public final class BluetoothHook {
                 return;
             }
             if (ConfigStore.CMD_SET_CODEC.equals(cmd)) {
+                cancelPendingSampleRateSync();
+                sLastAutoSyncedCodecKey = "";
                 applyA2dpCodec(mac,
                         intent.getIntExtra(ConfigStore.EXTRA_CODEC_TYPE, ConfigStore.CODEC_AAC),
                         intent.getIntExtra(ConfigStore.EXTRA_SAMPLE_RATE, 0));
@@ -983,9 +1308,13 @@ public final class BluetoothHook {
                     s.queryCustomEq();
                     break;
                 case ConfigStore.CMD_SET_LDAC:
+                    cancelPendingSampleRateSync();
+                    sLastAutoSyncedCodecKey = "";
                     s.setLdacMode(intent.getIntExtra(ConfigStore.EXTRA_INT_VAL, 0));
                     break;
                 case ConfigStore.CMD_SET_LHDC:
+                    cancelPendingSampleRateSync();
+                    sLastAutoSyncedCodecKey = "";
                     s.setLhdcMode(intent.getIntExtra(ConfigStore.EXTRA_INT_VAL, 0));
                     break;
                 case ConfigStore.CMD_SET_LED:
@@ -1003,21 +1332,41 @@ public final class BluetoothHook {
                             intent.getIntExtra(ConfigStore.EXTRA_INT_VAL, 0));
                     break;
                 case ConfigStore.CMD_SET_HD_CODEC: {
-                    int mode = intent.getIntExtra(ConfigStore.EXTRA_INT_VAL, 0);
+                    cancelPendingSampleRateSync();
+                    sLastAutoSyncedCodecKey = "";
                     int group = intent.getIntExtra(ConfigStore.EXTRA_INT_VAL2, 0);
-                    s.setHdCodecMode(group, mode);
                     int effGroup = group > 0 ? group : s.getStateSnapshot().hdCodecGroup;
                     EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(effGroup);
-                    if (spec.supportsLdac) {
-                        if (mode == 2) {
+                    boolean dualArgs = intent.getBooleanExtra(ConfigStore.EXTRA_BOOL_VAL, false);
+                    int ldacMode;
+                    int lhdcMode;
+                    if (dualArgs) {
+                        ldacMode = intent.getIntExtra(ConfigStore.EXTRA_INT_VAL, 0);
+                        lhdcMode = intent.getIntExtra(ConfigStore.EXTRA_INT_VAL3, 0);
+                        s.setHdCodecMode(group, ldacMode, lhdcMode);
+                    } else {
+                        int mode = intent.getIntExtra(ConfigStore.EXTRA_INT_VAL, 0);
+                        ldacMode = (spec.supportsLhdc && !spec.supportsLdac) ? 0 : mode;
+                        lhdcMode = (spec.supportsLhdc && !spec.supportsLdac) ? mode : 0;
+                        s.setHdCodecMode(group, mode);
+                    }
+                    // Only nudge Android A2DP codec on reconnect-only groups; never fight a headset
+                    // that is rebooting into pairing mode (ProductRepair / ProductRepairAndCloseMultiConnection)
+                    // and never force AAC when LHDC is being enabled.
+                    if (!spec.requiresRepair()) {
+                        if (spec.supportsLdac && ldacMode == 2) {
                             applyA2dpCodec(mac, ConfigStore.CODEC_LDAC, BluetoothCodecConfig.SAMPLE_RATE_96000);
-                        } else if (mode == 1) {
+                        } else if (spec.supportsLdac && ldacMode == 1) {
                             applyA2dpCodec(mac, ConfigStore.CODEC_LDAC, BluetoothCodecConfig.SAMPLE_RATE_48000);
-                        } else if (mode == 0) {
+                        } else if (spec.supportsLhdc && lhdcMode > 0) {
+                            ConfigStore.CodecState cs = ConfigStore.readGlobalCodecState(sContext);
+                            if (cs.supportsLhdc && cs.lhdcCodecType >= 0) {
+                                int sr = lhdcMode == 3 ? 0x20 : (lhdcMode == 2 ? 0x08 : 0x02);
+                                applyA2dpCodec(mac, cs.lhdcCodecType, sr);
+                            }
+                        } else if (ldacMode == 0 && lhdcMode == 0) {
                             applyA2dpCodec(mac, ConfigStore.CODEC_AAC, 0);
                         }
-                    } else if (mode == 0) {
-                        applyA2dpCodec(mac, ConfigStore.CODEC_AAC, 0);
                     }
                     break;
                 }

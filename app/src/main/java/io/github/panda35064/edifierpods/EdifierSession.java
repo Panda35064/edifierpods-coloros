@@ -65,6 +65,7 @@ public final class EdifierSession {
     private volatile boolean yielded;
     private volatile boolean disconnectExpected;
     private volatile long expectedDisconnectUntilMs;
+    private volatile String disconnectReason = "";
     private volatile BluetoothSocket socket;
     private volatile BluetoothSocket connectingSocket;
     private volatile OutputStream outStream;
@@ -80,6 +81,8 @@ public final class EdifierSession {
     private volatile int lastAmbientGain = 2; // 1=突出人声, 2=平衡, 3=突出背景声
     private volatile int customEqIndex = 0;
     private volatile boolean pendingPowerOffAfterConnect;
+    private String lastLoggedHdCodecKey = "";
+    private String lastLoggedMultipointKey = "";
 
     private final EdifierFraming.StreamParser parser;
     private volatile int protoVersion;
@@ -671,7 +674,9 @@ public final class EdifierSession {
                 }
             } catch (Throwable e) {
                 if (disconnectExpected && SystemClock.uptimeMillis() <= expectedDisconnectUntilMs) {
-                    XposedCompat.log("Expected disconnect after power-off/repair command");
+                    String why = (disconnectReason != null && !disconnectReason.isEmpty())
+                            ? disconnectReason : "power-off/repair command";
+                    XposedCompat.log("Expected disconnect after " + why);
                 } else if (!closed && !yielded) {
                     XposedCompat.debug("RFCOMM read ended: " + e.getMessage());
                 }
@@ -681,6 +686,7 @@ public final class EdifierSession {
                     if (!closed && !yielded) {
                         if (disconnectExpected && SystemClock.uptimeMillis() <= expectedDisconnectUntilMs) {
                             disconnectExpected = false;
+                            disconnectReason = "";
                         } else {
                             scheduleReconnect();
                         }
@@ -1190,8 +1196,19 @@ public final class EdifierSession {
                         if (hc.groupIndex > 0) {
                             state.hdCodecGroup = hc.groupIndex;
                         }
-                        state.hdCodecMode = hc.modeIndex;
+                        state.hdCodecMode = hc.ldacMode;
+                        state.hdLhdcMode = hc.lhdcMode;
                         dirty = true;
+                    }
+                    String key = hc.groupIndex + ":" + hc.ldacMode + ":" + hc.lhdcMode;
+                    String msg = "RX HD_CODEC_QUERY G" + hc.groupIndex
+                            + " ldac=" + hc.ldacMode + " lhdc=" + hc.lhdcMode
+                            + " raw=" + f.toHex();
+                    if (!key.equals(lastLoggedHdCodecKey)) {
+                        lastLoggedHdCodecKey = key;
+                        XposedCompat.log(msg);
+                    } else {
+                        XposedCompat.debug(msg);
                     }
                 }
                 break;
@@ -1200,15 +1217,41 @@ public final class EdifierSession {
                 XposedCompat.debug("RX HD_CODEC_SET ACK: " + f.toHex());
                 break;
             }
+            case EdifierProtocol.CMD_DEVICE_EXCEPTION: {
+                int code = EdifierProtocol.parseDeviceExceptionCode(p);
+                if (code >= 0) {
+                    String desc = EdifierProtocol.describeDeviceException(code);
+                    XposedCompat.log("RX DEVICE_EXCEPTION (0x16) code=" + code + " (" + desc + ") raw=" + f.toHex());
+                    synchronized (state) {
+                        state.lastEvent = "ex:" + code + ":" + System.currentTimeMillis();
+                        dirty = true;
+                    }
+                }
+                break;
+            }
             case EdifierProtocol.CMD_POWER_OFF: {
                 XposedCompat.log("RX PowerOff ACK: " + f.toHex());
                 break;
             }
             case EdifierProtocol.CMD_MULTIPOINT_QUERY:
             case EdifierProtocol.CMD_MULTIPOINT_SET: {
-                synchronized (state) {
-                    state.multipointEnabled = EdifierProtocol.parseMultipoint(p);
-                    dirty = true;
+                EdifierProtocol.MultipointState mp = EdifierProtocol.parseMultipointState(p);
+                if (mp != null) {
+                    synchronized (state) {
+                        state.multipointEnabled = mp.enabled;
+                        state.multipointIndex = mp.isIndexed ? mp.index : -1;
+                        dirty = true;
+                    }
+                    String key = mp.isIndexed + ":" + mp.index + ":" + mp.enabled;
+                    String msg = "RX MULTIPOINT indexed=" + mp.isIndexed
+                            + " idx=" + mp.index + " enabled=" + mp.enabled
+                            + " restart=" + mp.restartRequired + " mutexHd=" + mp.mutuallyExclusiveWithHd;
+                    if (!key.equals(lastLoggedMultipointKey)) {
+                        lastLoggedMultipointKey = key;
+                        XposedCompat.log(msg);
+                    } else {
+                        XposedCompat.debug(msg);
+                    }
                 }
                 break;
             }
@@ -1556,18 +1599,40 @@ public final class EdifierSession {
 
     public void setHdCodecMode(int groupOverride, int mode) {
         final int g = groupOverride > 0 ? groupOverride : (state.hdCodecGroup > 0 ? state.hdCodecGroup : 0x11);
+        EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(g);
+        if (spec.supportsLhdc && !spec.supportsLdac) {
+            setHdCodecMode(g, 0, mode);
+        } else {
+            setHdCodecMode(g, mode, 0);
+        }
+    }
+
+    public void setHdCodecMode(int groupOverride, int ldacMode, int lhdcMode) {
+        final int g = groupOverride > 0 ? groupOverride : (state.hdCodecGroup > 0 ? state.hdCodecGroup : 0x11);
+        final EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(g);
+        final int effLdac = spec.supportsLdac ? Math.max(0, ldacMode) : 0;
+        final int effLhdc = spec.supportsLhdc ? Math.max(0, lhdcMode) : 0;
         synchronized (state) {
             state.hdCodecGroup = g;
-            state.hdCodecMode = mode;
+            state.hdCodecMode = effLdac;
+            state.hdLhdcMode = effLhdc;
+            if (spec.closesMultipoint() && (effLdac > 0 || effLhdc > 0)) {
+                state.multipointEnabled = false;
+            }
             state.updatedAtMs = System.currentTimeMillis();
         }
         emitState();
         disconnectExpected = true;
+        disconnectReason = spec.requiresRepair()
+                ? "HD codec switch (headset entering pairing mode)"
+                : "HD codec switch (headset reconnecting)";
         expectedDisconnectUntilMs = SystemClock.uptimeMillis() + 5000L;
         workHandler.post(() -> {
-            boolean ok = sendFrame(EdifierProtocol.CMD_HD_CODEC_SET, EdifierProtocol.buildHdCodecSet(g, mode));
-            XposedCompat.log("TX HD_CODEC_SET G" + g + " mode=" + mode + " ok=" + ok);
-            if (ok) {
+            byte[] payload = EdifierProtocol.buildHdCodecSet(g, effLdac, effLhdc);
+            boolean ok = sendFrame(EdifierProtocol.CMD_HD_CODEC_SET, payload);
+            XposedCompat.log("TX HD_CODEC_SET G" + g + " ldac=" + effLdac + " lhdc=" + effLhdc
+                    + " len=" + payload.length + " ok=" + ok);
+            if (ok && !spec.requiresRepair()) {
                 workHandler.postDelayed(() -> sendFrame(EdifierProtocol.CMD_HD_CODEC_QUERY,
                         EdifierProtocol.buildEmpty()), POST_SET_READBACK_MS);
             }
@@ -1575,8 +1640,25 @@ public final class EdifierSession {
     }
 
     public void setMultipoint(boolean enabled) {
+        final int mpIndex;
+        synchronized (state) {
+            mpIndex = state.multipointIndex;
+            state.multipointEnabled = enabled;
+            state.updatedAtMs = System.currentTimeMillis();
+        }
+        emitState();
+        final boolean indexed = mpIndex >= 0;
+        final boolean restart = !indexed || mpIndex == 0 || mpIndex == 2 || mpIndex == 0xFF;
+        if (restart) {
+            disconnectExpected = true;
+            disconnectReason = "multipoint switch";
+            expectedDisconnectUntilMs = SystemClock.uptimeMillis() + 5000L;
+        }
+        byte[] payload = EdifierProtocol.buildMultipointSet(indexed, mpIndex, enabled);
+        XposedCompat.log("TX MULTIPOINT_SET indexed=" + indexed + " idx=" + mpIndex
+                + " enabled=" + enabled + " len=" + payload.length);
         sendAndReadback(EdifierProtocol.CMD_MULTIPOINT_SET,
-                EdifierProtocol.buildMultipointSetLegacy(enabled),
+                payload,
                 EdifierProtocol.CMD_MULTIPOINT_QUERY);
     }
 
@@ -1663,6 +1745,9 @@ public final class EdifierSession {
             state.updatedAtMs = System.currentTimeMillis();
         }
         emitState();
+        disconnectExpected = true;
+        disconnectReason = "LHDC switch (headset entering pairing mode)";
+        expectedDisconnectUntilMs = SystemClock.uptimeMillis() + 5000L;
         sendAndReadback(EdifierProtocol.CMD_LHDC_SET,
                 EdifierProtocol.buildLhdcSet(mode),
                 EdifierProtocol.CMD_LHDC_QUERY);
@@ -1690,6 +1775,7 @@ public final class EdifierSession {
         // Explicit user power-off must never be dropped by stale handover state
         yielded = false;
         disconnectExpected = true;
+        disconnectReason = "power-off command";
         expectedDisconnectUntilMs = SystemClock.uptimeMillis() + POWER_OFF_GRACE_MS;
         workHandler.post(() -> {
             boolean hasLink;
@@ -1709,6 +1795,7 @@ public final class EdifierSession {
 
     public void enterPairingMode() {
         disconnectExpected = true;
+        disconnectReason = "enter-pairing command";
         expectedDisconnectUntilMs = SystemClock.uptimeMillis() + POWER_OFF_GRACE_MS;
         workHandler.post(() -> sendFrame(EdifierProtocol.CMD_REPAIR, EdifierProtocol.buildEmpty()));
     }

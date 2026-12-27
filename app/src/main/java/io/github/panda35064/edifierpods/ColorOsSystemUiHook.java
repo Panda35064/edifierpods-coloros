@@ -1,5 +1,6 @@
 package io.github.panda35064.edifierpods;
 
+import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -20,25 +21,35 @@ import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -54,15 +65,58 @@ public final class ColorOsSystemUiHook {
     private static volatile Object sEarphoneController;
     private static volatile Object sNoiseReductionTile;
     private static volatile Object sSpatialAudioTile;
+    private static volatile Object sSeedlingPluginManager;
+    private static volatile Object sSeedlingPlugin;
+    private static volatile Object sCustomRowManager;
     private static volatile String sInjectedEarMac = "";
     private static volatile boolean sInjectedSpeakSupport;
     private static volatile int sOptimisticAncMode = -1;
     private static volatile long sOptimisticAncUntilMs = 0L;
     private static volatile Boolean sOptimisticSpeakVal;
     private static volatile long sOptimisticSpeakUntilMs = 0L;
+    private static final String SERVICE_ID_EARPHONE_FLUID = "268451845";
+    private static final String CLASS_FLUID_CARD_VIEW = "com.oplus.systemui.plugins.seedling.card.ui.view.CardView";
+    private static final String CLASS_FLUID_INSTANT_CONTAINER = "com.oplus.systemui.plugins.seedling.card.ui.view.InstantContainer";
+    private static final String CLASS_SEEDLING_PLUGIN_MANAGER = "com.oplus.systemui.statusbar.seeding.SeedlingPluginManager";
+    private static final String CLASS_CUSTOM_ROW_MANAGER = "com.oplus.systemui.statusbar.notification.customcard.OplusCustomRowControllerManager";
+    private static final String CLASS_CUSTOM_ROW_CLICK = "com.oplus.systemui.statusbar.notification.customcard.OplusCustomRowControllerManager$setupDebounceClickListener$1";
+    private static final String ACTION_COLOROS_DETAIL_PANEL = "com.oplus.mydevices.ACTION_DEVICE_DETAILED_PANEL";
+    private static final String PKG_MYDEVICES = "com.heytap.mydevices";
+    private static final Map<ClassLoader, Boolean> HOOKED_FLUID_LOADERS = new WeakHashMap<>();
+    private static final Set<Method> HOOKED_PLUGIN_TOUCH_METHODS = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Map<View, Boolean> TRACKED_FLUID_CARDS = new WeakHashMap<>();
+    private static final Map<View, Boolean> OWNED_CLICK_VIEWS = new WeakHashMap<>();
+    private static final Map<View, FluidTouchState> FLUID_TOUCH_STATES = new WeakHashMap<>();
+    private static volatile long sLastFluidTapOpenMs;
+    private static volatile long sLastFluidTouchDiagMs;
+    private static volatile boolean sDispatchingSyntheticTouch;
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static volatile ConfigStore.HookConfig sConfig;
     private static volatile boolean sReceiverHooked;
+
+    private static final class FluidTouchState {
+        float downX;
+        float downY;
+        long downMs;
+        boolean moved;
+        boolean downOnExpandedInstant;
+    }
+
+    private static final View.OnClickListener FLUID_CARD_CLICK_LISTENER = v -> {
+        if (v == null) return;
+        if (isInstantContainerView(v) && !isInstantContainerExpanded(v)) return;
+        Context ctx = v.getContext();
+        if (!canHandleFluidTap(ctx)) return;
+        ConfigStore.HeadsetState hs = ConfigStore.readGlobalState(ctx);
+        if (hs == null || !hs.connected || hs.mac == null || hs.mac.trim().isEmpty()) {
+            return;
+        }
+        boolean matched = isTrackedFluidCard(v) || !matchEarphoneFluidText(v, hs).isEmpty();
+        if (!matched) {
+            return;
+        }
+        tryTriggerFluidTapOpen(ctx, hs, false, v, v.getClass().getSimpleName() + ".onClick");
+    };
 
     private ColorOsSystemUiHook() {
     }
@@ -73,7 +127,1318 @@ public final class ColorOsSystemUiHook {
         hookEarphoneController(cl, cfg);
         hookOutputDeviceIcons(cl, cfg);
         hookDeviceCardIcons(cl, cfg);
+        hookFluidCloudClick(cl, cfg);
         XposedCompat.log("ColorOsSystemUiHook installed");
+    }
+
+    private static void hookFluidCloudClick(ClassLoader cl, ConfigStore.HookConfig cfg) {
+        hookCustomRowClick(cl, cfg);
+        hookSeedlingPluginConnect(cl, cfg);
+    }
+
+    private static void hookCustomRowClick(ClassLoader cl, ConfigStore.HookConfig cfg) {
+        try {
+            Class<?> clickCls = XposedCompat.findClassIfExists(CLASS_CUSTOM_ROW_CLICK, cl);
+            if (clickCls != null) {
+                XposedCompat.hookAllMethods(clickCls, "onClick", new XposedCompat.XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(XposedCompat.MethodHookParam param) {
+                        if (param.args == null || param.args.length < 1 || !(param.args[0] instanceof View)) {
+                            return;
+                        }
+                        View rowView = (View) param.args[0];
+                        Object entry = invokeNoArgIfExists(rowView, "getEntry");
+                        String sid = extractCustomRowServiceId(entry);
+                        if (!isEarphoneFluidServiceId(sid)) {
+                            return;
+                        }
+                        Context ctx = rowView.getContext();
+                        if (!canHandleFluidTap(ctx)) {
+                            return;
+                        }
+                        ConfigStore.HeadsetState hs = ConfigStore.readGlobalState(ctx);
+                        if (hs == null || !hs.connected || hs.mac == null || hs.mac.trim().isEmpty()) {
+                            return;
+                        }
+                        if (tryTriggerFluidTapOpen(ctx, hs, true, null, "OplusCustomRow.onClick(sid=" + sid + ")")) {
+                            XposedCompat.log("Fluid Cloud OplusCustomRow clicked -> opening Level-1 panel (serviceId=" + sid + ")");
+                            param.setResult(null);
+                        }
+                    }
+                });
+                XposedCompat.log("ColorOsSystemUiHook: Fluid Cloud OplusCustomRow click hook installed");
+            }
+        } catch (Throwable t) {
+            XposedCompat.log("ColorOsSystemUiHook: OplusCustomRow click hook skipped: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+
+        try {
+            Class<?> mgrCls = XposedCompat.findClassIfExists(CLASS_CUSTOM_ROW_MANAGER, cl);
+            if (mgrCls != null) {
+                XposedCompat.hookAllMethods(mgrCls, "callPluginStartActivity", new XposedCompat.XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(XposedCompat.MethodHookParam param) {
+                        if (param.thisObject != null) {
+                            sCustomRowManager = param.thisObject;
+                        }
+                        if (param.args == null || param.args.length < 1 || !(param.args[0] instanceof String)) {
+                            return;
+                        }
+                        String serviceKey = (String) param.args[0];
+                        String matchedSid = isEarphoneFluidServiceId(serviceKey)
+                                ? serviceKey
+                                : findCustomRowServiceIdByKey(param.thisObject, serviceKey);
+                        if (!isEarphoneFluidServiceId(matchedSid)) {
+                            return;
+                        }
+                        Context hostCtx = resolveSystemUiHostContext(null);
+                        if (!canHandleFluidTap(hostCtx)) {
+                            return;
+                        }
+                        ConfigStore.HeadsetState hs = ConfigStore.readGlobalState(hostCtx);
+                        if (hs == null || !hs.connected || hs.mac == null || hs.mac.trim().isEmpty()) {
+                            return;
+                        }
+                        if (tryTriggerFluidTapOpen(hostCtx, hs, true, null, "callPluginStartActivity(sid=" + matchedSid + ")")) {
+                            param.setResult(null);
+                        }
+                    }
+                });
+                XposedCompat.log("ColorOsSystemUiHook: Fluid Cloud OplusCustomRowControllerManager fallback hook installed");
+            }
+        } catch (Throwable t) {
+            XposedCompat.log("ColorOsSystemUiHook: OplusCustomRowControllerManager fallback hook skipped: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private static void hookSeedlingPluginConnect(ClassLoader cl, ConfigStore.HookConfig cfg) {
+        try {
+            Class<?> mgrCls = XposedCompat.findClassIfExists(CLASS_SEEDLING_PLUGIN_MANAGER, cl);
+            if (mgrCls != null) {
+                XposedCompat.hookAllMethods(mgrCls, "onPluginConnected", new XposedCompat.XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                        if (param.thisObject != null) {
+                            sSeedlingPluginManager = param.thisObject;
+                        }
+                        if (param.args == null || param.args.length < 1) {
+                            return;
+                        }
+                        ConfigStore.HookConfig effectiveCfg = sConfig != null ? sConfig : cfg;
+                        if (param.args[0] != null) {
+                            sSeedlingPlugin = param.args[0];
+                            hookFluidCloudPluginClasses(
+                                    param.args[0].getClass().getClassLoader(),
+                                    effectiveCfg,
+                                    "SeedlingPluginManager.onPluginConnected");
+                        }
+                        if (param.args.length >= 2 && param.args[1] instanceof Context) {
+                            hookFluidCloudPluginClasses(
+                                    ((Context) param.args[1]).getClassLoader(),
+                                    effectiveCfg,
+                                    "SeedlingPluginManager.pluginContext");
+                        }
+                    }
+                });
+                XposedCompat.log("ColorOsSystemUiHook: Fluid Cloud SeedlingPluginManager hook installed");
+            }
+        } catch (Throwable t) {
+            XposedCompat.log("ColorOsSystemUiHook: SeedlingPluginManager hook skipped: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+
+        try {
+            Class<?> mgrCls = XposedCompat.findClassIfExists(CLASS_CUSTOM_ROW_MANAGER, cl);
+            if (mgrCls != null) {
+                XposedCompat.hookAllMethods(mgrCls, "initPlugin", new XposedCompat.XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                        if (param.thisObject != null) {
+                            sCustomRowManager = param.thisObject;
+                        }
+                        if (param.args == null || param.args.length < 1 || param.args[0] == null) {
+                            return;
+                        }
+                        if (sSeedlingPlugin == null) {
+                            sSeedlingPlugin = param.args[0];
+                        }
+                        ConfigStore.HookConfig effectiveCfg = sConfig != null ? sConfig : cfg;
+                        hookFluidCloudPluginClasses(
+                                param.args[0].getClass().getClassLoader(),
+                                effectiveCfg,
+                                "OplusCustomRowControllerManager.initPlugin");
+                    }
+                });
+                XposedCompat.log("ColorOsSystemUiHook: Fluid Cloud OplusCustomRowControllerManager.initPlugin hook installed");
+            }
+        } catch (Throwable t) {
+            XposedCompat.log("ColorOsSystemUiHook: OplusCustomRowControllerManager.initPlugin hook skipped: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private static void hookFluidCloudPluginClasses(
+            ClassLoader pluginCl, ConfigStore.HookConfig cfg, String source) {
+        if (pluginCl == null) return;
+        try {
+            synchronized (HOOKED_FLUID_LOADERS) {
+                if (Boolean.TRUE.equals(HOOKED_FLUID_LOADERS.get(pluginCl))) {
+                    return;
+                }
+                Class<?> cardCls = XposedCompat.findClassIfExists(CLASS_FLUID_CARD_VIEW, pluginCl);
+                Class<?> instantCls = XposedCompat.findClassIfExists(CLASS_FLUID_INSTANT_CONTAINER, pluginCl);
+                if (cardCls == null && instantCls == null) {
+                    return;
+                }
+                HOOKED_FLUID_LOADERS.put(pluginCl, Boolean.TRUE);
+                if (cardCls != null) {
+                    hookPluginCardView(cardCls, source);
+                }
+                if (instantCls != null) {
+                    hookPluginInstantContainer(instantCls, source);
+                }
+            }
+        } catch (Throwable t) {
+            XposedCompat.log("ColorOsSystemUiHook: hookFluidCloudPluginClasses error (" + source + "): "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private static void hookPluginCardView(Class<?> cardCls, String source) {
+        Method bindMethod = resolveCardViewBindMethod(cardCls);
+        String bindInfo = "none";
+        if (bindMethod != null) {
+            final Method bm = bindMethod;
+            try {
+                XposedCompat.deoptimizePluginMethod(bm);
+                XposedCompat.hookMethod(bm, new XposedCompat.XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                        if (!(param.thisObject instanceof View)
+                                || param.args == null || param.args.length < 1 || param.args[0] == null) {
+                            return;
+                        }
+                        View cardView = (View) param.thisObject;
+                        String sid = extractViewItemServiceId(param.args[0]);
+                        if (isEarphoneFluidServiceId(sid)) {
+                            trackFluidCardView(cardView, true);
+                            attachFluidClickListenerIfSafe(cardView);
+                            XposedCompat.log("Fluid Cloud CardView bound earphone card: method="
+                                    + bm.getName() + " param=" + param.args[0].getClass().getSimpleName()
+                                    + " serviceId=" + sid + " bg=" + describeCardBackground(cardView));
+                        } else if (!sid.isEmpty()) {
+                            trackFluidCardView(cardView, false);
+                            detachOwnedFluidClickListener(cardView);
+                        }
+                    }
+                });
+                bindInfo = formatMethodSig(bm);
+            } catch (Throwable t) {
+                XposedCompat.log("ColorOsSystemUiHook: CardView bind hook failed (" + formatMethodSig(bm) + "): "
+                        + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+        }
+        String touchInfo = hookPluginClassTouchOnly(cardCls, "CardView", false);
+        XposedCompat.log("ColorOsSystemUiHook: Fluid Cloud CardView hook installed (src=" + source
+                + ", bind=" + bindInfo + ", touch=" + touchInfo + ")");
+        XposedCompat.log("ColorOsSystemUiHook: CardView methods=[" + collectCompactMethodSigs(cardCls, 500) + "]");
+    }
+
+    private static void hookPluginInstantContainer(Class<?> instantCls, String source) {
+        XposedCompat.log("ColorOsSystemUiHook: InstantContainer methods=[" + collectCompactMethodSigs(instantCls, 500) + "]");
+        String touchInfo = hookPluginClassTouchOnly(instantCls, "InstantContainer", true);
+        Set<Method> candidates = new LinkedHashSet<>();
+        try {
+            for (Method m : instantCls.getDeclaredMethods()) {
+                int mods = m.getModifiers();
+                if (Modifier.isStatic(mods) || Modifier.isAbstract(mods) || Modifier.isNative(mods)
+                        || m.isBridge() || m.isSynthetic()) {
+                    continue;
+                }
+                String mName = m.getName();
+                if (mName.startsWith("set") || mName.startsWith("get") || mName.startsWith("on")) {
+                    continue;
+                }
+                Class<?> ret = m.getReturnType();
+                if (ret != void.class && ret.isPrimitive()) {
+                    continue;
+                }
+                Class<?>[] pt = m.getParameterTypes();
+                if (pt.length < 1 || pt.length > 2) continue;
+                for (Class<?> p : pt) {
+                    String pn = p.getName();
+                    if (pn.startsWith("com.oplus.systemui.plugins.")
+                            && !View.class.isAssignableFrom(p)
+                            && !Context.class.isAssignableFrom(p)
+                            && !MotionEvent.class.isAssignableFrom(p)
+                            && !p.isEnum()) {
+                        candidates.add(m);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        StringBuilder bindNames = new StringBuilder();
+        for (Method m : candidates) {
+            final Method bm = m;
+            try {
+                XposedCompat.deoptimizePluginMethod(bm);
+                XposedCompat.hookMethod(bm, new XposedCompat.XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                        if (!(param.thisObject instanceof View) || param.args == null) {
+                            return;
+                        }
+                        View container = (View) param.thisObject;
+                        String matched = "";
+                        String otherSid = "";
+                        for (Object arg : param.args) {
+                            if (arg == null) continue;
+                            String sid = extractViewItemServiceId(arg);
+                            if (isEarphoneFluidServiceId(sid)) {
+                                matched = "serviceId:" + sid;
+                                break;
+                            }
+                            if (!sid.isEmpty() && otherSid.isEmpty()) {
+                                otherSid = sid;
+                            }
+                        }
+                        if (matched.isEmpty()) {
+                            Context ctx = container.getContext();
+                            ConfigStore.HeadsetState hs = ctx != null ? ConfigStore.readGlobalState(ctx) : null;
+                            if (hs != null && hs.connected) {
+                                matched = matchEarphoneFluidText(container, hs);
+                            }
+                        }
+                        if (!matched.isEmpty()) {
+                            trackFluidCardView(container, true);
+                            XposedCompat.log("Fluid Cloud InstantContainer bound earphone card: method="
+                                    + bm.getName() + " match=" + matched + " bg=" + describeCardBackground(container));
+                        } else if (!otherSid.isEmpty()) {
+                            trackFluidCardView(container, false);
+                        }
+                    }
+                });
+                if (bindNames.length() > 0) bindNames.append(';');
+                bindNames.append(formatMethodSig(bm));
+            } catch (Throwable t) {
+                XposedCompat.log("ColorOsSystemUiHook: skip InstantContainer bind " + formatMethodSig(bm) + ": "
+                        + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+        }
+        XposedCompat.log("ColorOsSystemUiHook: Fluid Cloud InstantContainer hook installed (src=" + source
+                + ", binds=" + (bindNames.length() > 0 ? bindNames.toString() : "none")
+                + ", touch=" + touchInfo + ")");
+    }
+
+    private static Method resolveCardViewBindMethod(Class<?> cardCls) {
+        Method firstMatch = null;
+        Method[] methods;
+        try {
+            methods = cardCls.getDeclaredMethods();
+        } catch (Throwable ignored) {
+            return null;
+        }
+        for (Method m : methods) {
+            int mods = m.getModifiers();
+            if (Modifier.isStatic(mods) || Modifier.isAbstract(mods) || Modifier.isNative(mods)
+                    || m.isBridge() || m.isSynthetic()) {
+                continue;
+            }
+            if (m.getReturnType() != void.class) continue;
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length != 1) continue;
+            Class<?> p = pt[0];
+            if (!isColorOs17CardViewItemClass(p)) continue;
+            if (classHasNonStaticFieldOfType(cardCls, p)) {
+                return m;
+            }
+            if (firstMatch == null) {
+                firstMatch = m;
+            }
+        }
+        return firstMatch;
+    }
+
+    private static boolean isColorOs17CardViewItemClass(Class<?> cls) {
+        if (cls == null || cls.isPrimitive() || cls.isArray()) {
+            return false;
+        }
+        if (!cls.getName().startsWith("com.oplus.systemui.plugins.")) {
+            return false;
+        }
+        if (!Modifier.isFinal(cls.getModifiers()) || cls.getSuperclass() != Object.class) {
+            return false;
+        }
+        try {
+            Field fa = cls.getDeclaredField("a");
+            Field fb = cls.getDeclaredField("b");
+            Field fc = cls.getDeclaredField("c");
+            return !Modifier.isStatic(fa.getModifiers())
+                    && !Modifier.isStatic(fb.getModifiers())
+                    && !Modifier.isStatic(fc.getModifiers())
+                    && fb.getType() == String.class;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean classHasNonStaticFieldOfType(Class<?> owner, Class<?> fieldType) {
+        try {
+            for (Field f : owner.getDeclaredFields()) {
+                if (!Modifier.isStatic(f.getModifiers()) && f.getType() == fieldType) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static String hookPluginClassTouchOnly(Class<?> viewCls, String label, boolean allowTextMatch) {
+        for (Class<?> c = viewCls;
+             c != null && c.getName().startsWith("com.oplus.systemui.plugins.");
+             c = c.getSuperclass()) {
+            for (String mName : new String[]{"dispatchTouchEvent", "onInterceptTouchEvent"}) {
+                try {
+                    Method m = c.getDeclaredMethod(mName, MotionEvent.class);
+                    int mods = m.getModifiers();
+                    if (Modifier.isStatic(mods) || Modifier.isAbstract(mods) || Modifier.isNative(mods)) {
+                        continue;
+                    }
+                    synchronized (HOOKED_PLUGIN_TOUCH_METHODS) {
+                        if (HOOKED_PLUGIN_TOUCH_METHODS.add(m)) {
+                            final boolean isDispatch = "dispatchTouchEvent".equals(mName);
+                            XposedCompat.hookMethod(m, new XposedCompat.XC_MethodHook() {
+                                @Override
+                                protected void beforeHookedMethod(XposedCompat.MethodHookParam param) {
+                                    handlePluginTouchBefore(param, label, allowTextMatch);
+                                }
+
+                                @Override
+                                protected void afterHookedMethod(XposedCompat.MethodHookParam param) {
+                                    if (isDispatch) {
+                                        handlePluginDispatchTouchAfter(param, allowTextMatch);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    return c.getSimpleName() + "." + mName;
+                } catch (NoSuchMethodException ignored) {
+                } catch (Throwable t) {
+                    XposedCompat.log("ColorOsSystemUiHook: " + label + " touch hook skipped (" + mName + "): "
+                            + t.getClass().getSimpleName() + ": " + t.getMessage());
+                }
+            }
+        }
+        return "click-listener-only";
+    }
+
+    private static void handlePluginTouchBefore(
+            XposedCompat.MethodHookParam param, String label, boolean allowTextMatch) {
+        if (sDispatchingSyntheticTouch) {
+            return;
+        }
+        if (!(param.thisObject instanceof View)
+                || param.args == null || param.args.length < 1
+                || !(param.args[0] instanceof MotionEvent)) {
+            return;
+        }
+        View v = (View) param.thisObject;
+        MotionEvent ev = (MotionEvent) param.args[0];
+        int action = ev.getActionMasked();
+        final boolean isInstant = isInstantContainerView(v);
+        FluidTouchState ts;
+        synchronized (FLUID_TOUCH_STATES) {
+            ts = FLUID_TOUCH_STATES.get(v);
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (isInstant) {
+                    boolean expanded = isInstantContainerExpanded(v);
+                    View contentView = expanded ? getInstantCardContentView(v) : null;
+                    boolean inCard = expanded && (contentView == null || isTouchInsideView(contentView, ev.getRawX(), ev.getRawY()));
+                    if (!inCard) {
+                        FLUID_TOUCH_STATES.remove(v);
+                        return;
+                    }
+                }
+                if (ts == null) {
+                    ts = new FluidTouchState();
+                    FLUID_TOUCH_STATES.put(v, ts);
+                }
+                ts.downX = ev.getRawX();
+                ts.downY = ev.getRawY();
+                ts.downMs = SystemClock.elapsedRealtime();
+                ts.moved = false;
+                ts.downOnExpandedInstant = isInstant;
+                return;
+            }
+            if (ts == null) return;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_CANCEL) {
+            ts.moved = true;
+            return;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!ts.moved) {
+                Context ctx = v.getContext();
+                int slop = ctx != null ? ViewConfiguration.get(ctx).getScaledTouchSlop() : 24;
+                if (Math.hypot(ev.getRawX() - ts.downX, ev.getRawY() - ts.downY) > slop) {
+                    ts.moved = true;
+                }
+            }
+            return;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            long now = SystemClock.elapsedRealtime();
+            long elapsed = now - ts.downMs;
+            Context ctx = v.getContext();
+            if (!canHandleFluidTap(ctx)) return;
+            ConfigStore.HeadsetState hs = ConfigStore.readGlobalState(ctx);
+            if (hs == null || !hs.connected || hs.mac == null || hs.mac.trim().isEmpty()) {
+                return;
+            }
+            if (isInstant) {
+                if (!ts.downOnExpandedInstant) {
+                    return;
+                }
+                boolean expandedNow = isInstantContainerExpanded(v);
+                View contentView = expandedNow ? getInstantCardContentView(v) : null;
+                boolean inCard = expandedNow && (contentView == null || isTouchInsideView(contentView, ev.getRawX(), ev.getRawY()));
+                View hitRoot = contentView != null ? contentView : v;
+                boolean matched = isTrackedFluidCard(v)
+                        || (allowTextMatch && !matchEarphoneFluidText(hitRoot, hs).isEmpty());
+                boolean hitBtn = matched && isTouchOnActionButton(hitRoot, ev.getRawX(), ev.getRawY());
+                if ((now - sLastFluidTouchDiagMs) >= 1000L) {
+                    sLastFluidTouchDiagMs = now;
+                    XposedCompat.log("Fluid Cloud UP on " + label + ": expanded=" + expandedNow
+                            + " inCard=" + inCard + " matched=" + matched
+                            + " hitBtn=" + hitBtn + " moved=" + ts.moved + " dt=" + elapsed + "ms"
+                            + " bg=" + describeCardBackground(v));
+                }
+                if (!expandedNow || !inCard || !matched || hitBtn || ts.moved || elapsed > 450L) {
+                    return;
+                }
+                tryTriggerFluidTapOpen(ctx, hs, false, v, label + ".touch");
+                return;
+            }
+            boolean matched = isTrackedFluidCard(v)
+                    || (allowTextMatch && !matchEarphoneFluidText(v, hs).isEmpty());
+            boolean hitBtn = matched && isTouchOnActionButton(v, ev.getRawX(), ev.getRawY());
+            if ((now - sLastFluidTouchDiagMs) >= 1000L) {
+                sLastFluidTouchDiagMs = now;
+                XposedCompat.log("Fluid Cloud UP on " + label + ": matched=" + matched
+                        + " hitBtn=" + hitBtn + " moved=" + ts.moved + " dt=" + elapsed + "ms"
+                        + " bg=" + describeCardBackground(v));
+            }
+            if (!matched || hitBtn || ts.moved || elapsed > 450L) {
+                return;
+            }
+            tryTriggerFluidTapOpen(ctx, hs, false, v, label + ".touch");
+        }
+    }
+
+    private static void handlePluginDispatchTouchAfter(
+            XposedCompat.MethodHookParam param, boolean allowTextMatch) {
+        if (sDispatchingSyntheticTouch) {
+            return;
+        }
+        if (!(param.thisObject instanceof View)
+                || param.args == null || param.args.length < 1
+                || !(param.args[0] instanceof MotionEvent)) {
+            return;
+        }
+        if (!Boolean.FALSE.equals(param.getResult())) {
+            return;
+        }
+        MotionEvent ev = (MotionEvent) param.args[0];
+        if (ev.getActionMasked() != MotionEvent.ACTION_DOWN) {
+            return;
+        }
+        View v = (View) param.thisObject;
+        View hitRoot = v;
+        if (isInstantContainerView(v)) {
+            if (!isInstantContainerExpanded(v)) {
+                return;
+            }
+            View contentView = getInstantCardContentView(v);
+            if (contentView != null && !isTouchInsideView(contentView, ev.getRawX(), ev.getRawY())) {
+                return;
+            }
+            if (contentView != null) {
+                hitRoot = contentView;
+            }
+        }
+        Context ctx = v.getContext();
+        if (!canHandleFluidTap(ctx)) return;
+        ConfigStore.HeadsetState hs = ConfigStore.readGlobalState(ctx);
+        if (hs == null || !hs.connected || hs.mac == null || hs.mac.trim().isEmpty()) {
+            return;
+        }
+        boolean matched = isTrackedFluidCard(v)
+                || (allowTextMatch && !matchEarphoneFluidText(hitRoot, hs).isEmpty());
+        if (matched && !isTouchOnActionButton(hitRoot, ev.getRawX(), ev.getRawY())) {
+            param.setResult(Boolean.TRUE);
+        }
+    }
+
+    private static void attachFluidClickListenerIfSafe(View v) {
+        if (v == null) return;
+        Runnable task = () -> {
+            try {
+                if (!v.hasOnClickListeners()) {
+                    v.setClickable(true);
+                    v.setOnClickListener(FLUID_CARD_CLICK_LISTENER);
+                    synchronized (OWNED_CLICK_VIEWS) {
+                        OWNED_CLICK_VIEWS.put(v, Boolean.TRUE);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            v.post(task);
+        }
+    }
+
+    private static void detachOwnedFluidClickListener(View v) {
+        if (v == null) return;
+        boolean owned;
+        synchronized (OWNED_CLICK_VIEWS) {
+            owned = Boolean.TRUE.equals(OWNED_CLICK_VIEWS.remove(v));
+        }
+        if (!owned) return;
+        Runnable task = () -> {
+            try {
+                v.setOnClickListener(null);
+                v.setClickable(false);
+            } catch (Throwable ignored) {
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            v.post(task);
+        }
+    }
+
+    private static boolean canHandleFluidTap(Context ctx) {
+        if (ctx == null) return false;
+        ConfigStore.HookConfig cfg = sConfig;
+        if (cfg != null) {
+            cfg.reload(false);
+            return cfg.bridgeEnabled && cfg.fluidCloudCapsule;
+        }
+        return true;
+    }
+
+    private static boolean isEarphoneFluidServiceId(String sid) {
+        return sid != null && (SERVICE_ID_EARPHONE_FLUID.equals(sid)
+                || sid.contains(SERVICE_ID_EARPHONE_FLUID)
+                || sid.contains("HEADSET_CONNECTION"));
+    }
+
+    private static void trackFluidCardView(View v, boolean isEarphone) {
+        if (v == null) return;
+        synchronized (TRACKED_FLUID_CARDS) {
+            if (isEarphone) {
+                TRACKED_FLUID_CARDS.put(v, Boolean.TRUE);
+            } else {
+                TRACKED_FLUID_CARDS.remove(v);
+            }
+        }
+    }
+
+    private static boolean isTrackedFluidCard(View v) {
+        if (v == null) return false;
+        synchronized (TRACKED_FLUID_CARDS) {
+            return Boolean.TRUE.equals(TRACKED_FLUID_CARDS.get(v));
+        }
+    }
+
+    private static boolean isInstantContainerView(View v) {
+        return v != null && CLASS_FLUID_INSTANT_CONTAINER.equals(v.getClass().getName());
+    }
+
+    private static View getInstantCardContentView(View container) {
+        if (container == null) return null;
+        Object iv = invokeNoArgIfExists(container, "getInstantView");
+        return (iv instanceof View) ? (View) iv : null;
+    }
+
+    private static boolean isInstantContainerExpanded(View container) {
+        if (!isInstantContainerView(container)) {
+            return false;
+        }
+        Object uiState = invokeNoArgIfExists(container, "getUiState");
+        if (uiState != null) {
+            String s = uiState.toString();
+            if (s != null) {
+                if (s.contains("expanded=true")) return true;
+                if (s.contains("expanded=false")) return false;
+            }
+        }
+        View iv = getInstantCardContentView(container);
+        if (iv == null || !iv.isShown() || iv.getBackground() == null) {
+            return false;
+        }
+        float density = iv.getResources() != null ? iv.getResources().getDisplayMetrics().density : 3f;
+        return iv.getHeight() > Math.round(64f * density);
+    }
+
+    private static boolean isTouchInsideView(View target, float rawX, float rawY) {
+        if (target == null || !target.isShown()) {
+            return false;
+        }
+        int w = target.getWidth();
+        int h = target.getHeight();
+        if (w <= 0 || h <= 0) {
+            return false;
+        }
+        int[] loc = new int[2];
+        target.getLocationOnScreen(loc);
+        return rawX >= loc[0] && rawX <= loc[0] + w
+                && rawY >= loc[1] && rawY <= loc[1] + h;
+    }
+
+    private static Object invokeNoArgIfExists(Object target, String name) {
+        if (target == null) return null;
+        try {
+            Method m = target.getClass().getMethod(name);
+            return m.invoke(target);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String extractCustomRowServiceId(Object entry) {
+        if (entry == null) return "";
+        Object v = invokeNoArgIfExists(entry, "getServiceId");
+        if (v instanceof String) {
+            return (String) v;
+        }
+        for (Class<?> c = entry.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField("serviceId");
+                if (f.getType() == String.class && !Modifier.isStatic(f.getModifiers())) {
+                    f.setAccessible(true);
+                    Object fv = f.get(entry);
+                    if (fv instanceof String) return (String) fv;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return "";
+    }
+
+    private static String findCustomRowServiceIdByKey(Object mgr, String serviceKey) {
+        if (mgr == null || serviceKey == null || serviceKey.isEmpty()) return "";
+        Object listObj = null;
+        try {
+            Method getter = mgr.getClass().getDeclaredMethod("access$getCustomRowEntryList$p", mgr.getClass());
+            getter.setAccessible(true);
+            listObj = getter.invoke(null, mgr);
+        } catch (Throwable ignored) {
+        }
+        if (!(listObj instanceof List)) {
+            try {
+                Field f = mgr.getClass().getDeclaredField("customRowEntryList");
+                f.setAccessible(true);
+                listObj = f.get(mgr);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!(listObj instanceof List)) return "";
+        for (Object item : (List<?>) listObj) {
+            if (item == null) continue;
+            Object keyObj = invokeNoArgIfExists(item, "getKey");
+            if (serviceKey.equals(keyObj)) {
+                return extractCustomRowServiceId(item);
+            }
+        }
+        return "";
+    }
+
+    private static String extractViewItemServiceId(Object item) {
+        if (item == null) return "";
+        String pkgCandidate = "";
+        String candidate = "";
+        try {
+            Field f = item.getClass().getDeclaredField("b");
+            if (f.getType() == String.class && !Modifier.isStatic(f.getModifiers())) {
+                f.setAccessible(true);
+                Object v = f.get(item);
+                if (v instanceof String && !((String) v).isEmpty()) {
+                    String s = (String) v;
+                    if (isEarphoneFluidServiceId(s)) return s;
+                    if (s.contains("com.heytap.mydevices")) pkgCandidate = s;
+                    else candidate = s;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        // SC17 2.2.6 OIOI.lO path: d -> a -> a
+        try {
+            Object dObj = readObjectField(item, "d");
+            Object aObj = dObj != null ? readObjectField(dObj, "a") : null;
+            Object leaf = aObj != null ? readObjectField(aObj, "a") : null;
+            if (leaf != null) {
+                Object sid = invokeNoArgIfExists(leaf, "getServiceId");
+                if (sid instanceof String && isEarphoneFluidServiceId((String) sid)) {
+                    return (String) sid;
+                }
+                String nested = extractStringFromObjectFields(leaf, true);
+                if (isEarphoneFluidServiceId(nested)) return nested;
+                if (pkgCandidate.isEmpty() && nested.contains("com.heytap.mydevices")) pkgCandidate = nested;
+            }
+        } catch (Throwable ignored) {
+        }
+        String direct = extractStringFromObjectFields(item, true);
+        if (isEarphoneFluidServiceId(direct)) return direct;
+        if (pkgCandidate.isEmpty() && direct.contains("com.heytap.mydevices")) pkgCandidate = direct;
+        else if (candidate.isEmpty()) candidate = direct;
+        return !pkgCandidate.isEmpty() ? pkgCandidate : candidate;
+    }
+
+    private static Object readObjectField(Object obj, String fieldName) {
+        for (Class<?> c = obj.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField(fieldName);
+                if (!Modifier.isStatic(f.getModifiers())) {
+                    f.setAccessible(true);
+                    return f.get(obj);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String extractStringFromObjectFields(Object obj, boolean allowCandidate) {
+        if (obj == null) return "";
+        String pkgCandidate = "";
+        String candidate = "";
+        for (Class<?> c = obj.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            Field[] fields;
+            try {
+                fields = c.getDeclaredFields();
+            } catch (Throwable ignored) {
+                continue;
+            }
+            for (Field f : fields) {
+                if (f.getType() != String.class || Modifier.isStatic(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(obj);
+                    if (!(v instanceof String)) continue;
+                    String s = (String) v;
+                    if (s.isEmpty()) continue;
+                    if (isEarphoneFluidServiceId(s)) return s;
+                    if (pkgCandidate.isEmpty() && s.contains("com.heytap.mydevices")) pkgCandidate = s;
+                    if (allowCandidate && candidate.isEmpty()) {
+                        String fn = f.getName();
+                        if ("serviceId".equals(fn) || "b".equals(fn) || s.matches("\\d{6,12}")) {
+                            candidate = s;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        try {
+            String ts = obj.toString();
+            if (ts != null && (ts.contains(SERVICE_ID_EARPHONE_FLUID) || ts.contains("HEADSET_CONNECTION"))) {
+                return SERVICE_ID_EARPHONE_FLUID;
+            }
+        } catch (Throwable ignored) {
+        }
+        return !pkgCandidate.isEmpty() ? pkgCandidate : candidate;
+    }
+
+    private static String matchEarphoneFluidText(View root, ConfigStore.HeadsetState hs) {
+        if (root == null || hs == null || !hs.connected) return "";
+        String rawName = hs.name != null ? hs.name.trim() : "";
+        String rawModel = hs.effectiveModelName() != null ? hs.effectiveModelName().trim() : "";
+        String nameLower = rawName.length() >= 3 ? rawName.toLowerCase(Locale.US) : "";
+        String modelLower = rawModel.length() >= 3 ? rawModel.toLowerCase(Locale.US) : "";
+        String modelCompact = rawModel.toLowerCase(Locale.US).replace(" ", "");
+        if (modelCompact.length() < 4) modelCompact = "";
+        try {
+            Queue<View> q = new ArrayDeque<>();
+            q.add(root);
+            int visited = 0;
+            while (!q.isEmpty() && visited < 120) {
+                View cur = q.poll();
+                visited++;
+                if (cur.getVisibility() != View.VISIBLE) continue;
+                CharSequence txt = cur instanceof TextView ? ((TextView) cur).getText() : null;
+                if (textMatchesEdifierHeadset(txt, nameLower, modelLower, modelCompact)) {
+                    return "text:" + txt;
+                }
+                CharSequence cd = cur.getContentDescription();
+                if (textMatchesEdifierHeadset(cd, nameLower, modelLower, modelCompact)) {
+                    return "desc:" + cd;
+                }
+                if (cur instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) cur;
+                    for (int i = 0; i < vg.getChildCount(); i++) {
+                        View ch = vg.getChildAt(i);
+                        if (ch != null && ch.getVisibility() == View.VISIBLE) {
+                            q.add(ch);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private static boolean textMatchesEdifierHeadset(
+            CharSequence cs, String nameLower, String modelLower, String modelCompact) {
+        if (cs == null || cs.length() == 0) return false;
+        String lower = cs.toString().toLowerCase(Locale.US);
+        if (lower.contains("edifier")) return true;
+        if (!nameLower.isEmpty() && lower.contains(nameLower)) return true;
+        if (!modelLower.isEmpty() && lower.contains(modelLower)) return true;
+        if (!modelCompact.isEmpty() && lower.replace(" ", "").contains(modelCompact)) return true;
+        return false;
+    }
+
+    private static boolean isActionButtonLabel(CharSequence cs) {
+        if (cs == null) return false;
+        String s = cs.toString().trim();
+        return "连接".equals(s) || "切换".equals(s) || "配对".equals(s)
+                || "取消".equals(s) || "关闭".equals(s);
+    }
+
+    private static boolean isTouchOnActionButton(View root, float rawX, float rawY) {
+        try {
+            int[] loc = new int[2];
+            Queue<View> q = new ArrayDeque<>();
+            q.add(root);
+            int visited = 0;
+            while (!q.isEmpty() && visited < 120) {
+                View cur = q.poll();
+                visited++;
+                if (cur.getVisibility() != View.VISIBLE) continue;
+                if (cur instanceof Button
+                        || (cur instanceof TextView && cur.isClickable()
+                        && isActionButtonLabel(((TextView) cur).getText()))) {
+                    int w = cur.getWidth();
+                    int h = cur.getHeight();
+                    if (w > 0 && h > 0) {
+                        cur.getLocationOnScreen(loc);
+                        if (rawX >= loc[0] && rawX <= loc[0] + w
+                                && rawY >= loc[1] && rawY <= loc[1] + h) {
+                            return true;
+                        }
+                    }
+                }
+                if (cur instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) cur;
+                    for (int i = 0; i < vg.getChildCount(); i++) {
+                        View ch = vg.getChildAt(i);
+                        if (ch != null && ch.getVisibility() == View.VISIBLE) {
+                            q.add(ch);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static String describeCardBackground(View root) {
+        if (root == null) return "null";
+        try {
+            Queue<View> q = new ArrayDeque<>();
+            q.add(root);
+            int visited = 0;
+            while (!q.isEmpty() && visited < 80) {
+                View cur = q.poll();
+                visited++;
+                if ("CardBackgroundView".equals(cur.getClass().getSimpleName())) {
+                    Drawable bg = cur.getBackground();
+                    return "CardBackgroundView(vis=" + cur.getVisibility()
+                            + ",a=" + cur.getAlpha() + ",bg="
+                            + (bg == null ? "null" : bg.getClass().getSimpleName()) + ")";
+                }
+                if (cur instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) cur;
+                    for (int i = 0; i < vg.getChildCount(); i++) {
+                        View ch = vg.getChildAt(i);
+                        if (ch != null) q.add(ch);
+                    }
+                }
+            }
+            Drawable rbg = root.getBackground();
+            StringBuilder sb = new StringBuilder();
+            sb.append("noCardBg(rootBg=").append(rbg == null ? "null" : rbg.getClass().getSimpleName());
+            if (root instanceof ViewGroup) {
+                sb.append(",ch=[");
+                ViewGroup vg = (ViewGroup) root;
+                int count = Math.min(vg.getChildCount(), 6);
+                for (int i = 0; i < count; i++) {
+                    View ch = vg.getChildAt(i);
+                    if (ch == null || ch.getVisibility() != View.VISIBLE) continue;
+                    if (sb.charAt(sb.length() - 1) != '[') sb.append(',');
+                    Drawable cbg = ch.getBackground();
+                    sb.append(ch.getClass().getSimpleName()).append(':')
+                            .append(cbg == null ? "null" : cbg.getClass().getSimpleName());
+                    if (ch instanceof ViewGroup && sb.length() < 120) {
+                        ViewGroup cg = (ViewGroup) ch;
+                        int scount = Math.min(cg.getChildCount(), 3);
+                        for (int j = 0; j < scount; j++) {
+                            View gch = cg.getChildAt(j);
+                            if (gch == null || gch.getVisibility() != View.VISIBLE) continue;
+                            Drawable gbg = gch.getBackground();
+                            if (gbg != null) {
+                                sb.append('(').append(gch.getClass().getSimpleName()).append(':')
+                                        .append(gbg.getClass().getSimpleName()).append(')');
+                            }
+                            if (sb.length() >= 150) break;
+                        }
+                    }
+                    if (sb.length() >= 150) break;
+                }
+                sb.append(']');
+            }
+            sb.append(')');
+            return sb.length() > 160 ? sb.substring(0, 160) : sb.toString();
+        } catch (Throwable t) {
+            return "err:" + t.getClass().getSimpleName();
+        }
+    }
+
+    private static String formatMethodSig(Method m) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(m.getName()).append('(');
+        Class<?>[] pt = m.getParameterTypes();
+        for (int i = 0; i < pt.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(pt[i].getSimpleName());
+        }
+        sb.append(')');
+        return sb.toString();
+    }
+
+    private static String collectCompactMethodSigs(Class<?> cls, int maxLen) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (Method m : cls.getDeclaredMethods()) {
+                int mods = m.getModifiers();
+                if (Modifier.isStatic(mods) || Modifier.isAbstract(mods) || m.isBridge() || m.isSynthetic()) {
+                    continue;
+                }
+                if (sb.length() > 0) sb.append(';');
+                sb.append(formatMethodSig(m));
+                if (sb.length() >= maxLen) {
+                    return sb.substring(0, maxLen) + "...";
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return sb.toString();
+    }
+
+    private static boolean tryTriggerFluidTapOpen(
+            Context ctx, ConfigStore.HeadsetState hs, boolean collapseShade, View sourceView, String source) {
+        long now = SystemClock.elapsedRealtime();
+        if ((now - sLastFluidTapOpenMs) < 800L) {
+            return false;
+        }
+        sLastFluidTapOpenMs = now;
+        final Context launchCtx = resolveSystemUiHostContext(ctx);
+        final WeakReference<View> viewRef = sourceView != null ? new WeakReference<>(sourceView) : null;
+        MAIN_HANDLER.post(() -> openEdifierLevel1PanelFromSystemUi(
+                launchCtx, hs, collapseShade, viewRef != null ? viewRef.get() : null, source));
+        return true;
+    }
+
+    private static Context resolveSystemUiHostContext(Context fallback) {
+        try {
+            Class<?> atCls = Class.forName("android.app.ActivityThread");
+            Method currentApp = atCls.getDeclaredMethod("currentApplication");
+            Object app = currentApp.invoke(null);
+            if (app instanceof Context) {
+                return (Context) app;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (fallback != null && fallback.getApplicationContext() != null) {
+            return fallback.getApplicationContext();
+        }
+        return fallback;
+    }
+
+    private static void shrinkFloatingFluidCloudToCapsule(View sourceView, String source) {
+        Object plugin = sSeedlingPlugin;
+        if (plugin != null) {
+            try {
+                Bundle state = new Bundle();
+                state.putString("state", "onFrontAppSwitched");
+                state.putString("app_switch_exit_pkg", "com.android.launcher");
+                state.putString("app_switch_resume_pkg", PKG_MYDEVICES);
+                state.putInt("app_switch_resume_pkg_user_id", 0);
+                state.putString("app_switch_resume_activity", "com.oplus.mydevices.bluetooth.PluginPanelHostActivity");
+                state.putBoolean("isTransientHide", false);
+                Method onStateChange = plugin.getClass().getMethod("onStateChange", Bundle.class);
+                onStateChange.invoke(plugin, state);
+                XposedCompat.log("Fluid Cloud onFrontAppSwitched sent to SeedlingPlugin (" + source + ")");
+            } catch (Throwable t) {
+                XposedCompat.log("Fluid Cloud onFrontAppSwitched failed: "
+                        + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+            if (source != null && source.startsWith("CardView")) {
+                try {
+                    Bundle call = new Bundle();
+                    call.putString("method", "resetMiniCard");
+                    Method callMethod = plugin.getClass().getMethod("call", Bundle.class);
+                    callMethod.invoke(plugin, call);
+                    XposedCompat.log("Fluid Cloud resetMiniCard sent to SeedlingPlugin (" + source + ")");
+                } catch (Throwable t) {
+                    XposedCompat.log("Fluid Cloud resetMiniCard failed: "
+                            + t.getClass().getSimpleName() + ": " + t.getMessage());
+                }
+            }
+        }
+        if (sourceView == null) {
+            return;
+        }
+        final WeakReference<View> ref = new WeakReference<>(sourceView);
+        final boolean[] outsideHandled = new boolean[1];
+        MAIN_HANDLER.postDelayed(() -> {
+            View v = ref.get();
+            if (v == null || !v.isAttachedToWindow() || !v.isShown() || v.getWidth() <= 0 || v.getHeight() <= 0) {
+                return;
+            }
+            if (isInstantContainerView(v) && !isInstantContainerExpanded(v)) {
+                return;
+            }
+            View root = v.getRootView();
+            if (root == null) {
+                return;
+            }
+            long now = SystemClock.uptimeMillis();
+            MotionEvent ev = MotionEvent.obtain(now, now, MotionEvent.ACTION_OUTSIDE, -10f, -10f, 0);
+            boolean handled = false;
+            sDispatchingSyntheticTouch = true;
+            try {
+                handled = root.dispatchTouchEvent(ev);
+            } catch (Throwable t) {
+                XposedCompat.log("Fluid Cloud shrink ACTION_OUTSIDE error: "
+                        + t.getClass().getSimpleName() + ": " + t.getMessage());
+            } finally {
+                sDispatchingSyntheticTouch = false;
+                ev.recycle();
+            }
+            outsideHandled[0] = handled;
+            XposedCompat.log("Fluid Cloud shrink ACTION_OUTSIDE handled=" + handled + " (" + source + ")");
+        }, 60L);
+        MAIN_HANDLER.postDelayed(() -> {
+            View v = ref.get();
+            if (v == null || !v.isAttachedToWindow() || !v.isShown() || v.getWidth() <= 0 || v.getHeight() <= 0) {
+                return;
+            }
+            if (isInstantContainerView(v) && !isInstantContainerExpanded(v)) {
+                return;
+            }
+            boolean stillVisible = v.getVisibility() == View.VISIBLE && v.getAlpha() > 0.2f;
+            if (outsideHandled[0] && !stillVisible) {
+                return;
+            }
+            View root = v.getRootView();
+            if (root == null) {
+                return;
+            }
+            View target = isInstantContainerView(v) ? getInstantCardContentView(v) : v;
+            if (target == null || !target.isShown() || target.getWidth() <= 0 || target.getHeight() <= 0) {
+                target = v;
+            }
+            int[] loc = new int[2];
+            target.getLocationInWindow(loc);
+            int tw = target.getWidth();
+            int th = target.getHeight();
+            float density = target.getResources() != null ? target.getResources().getDisplayMetrics().density : 3f;
+            final float startX = loc[0] + tw * 0.5f;
+            final float startY = loc[1] + Math.min(Math.max(th * 0.65f, 32f), Math.max(th - 8f, 32f));
+            final float dyPerStep = Math.max(36f * density, th * 0.28f);
+            final long downTime = SystemClock.uptimeMillis();
+            final int[] actions = {
+                    MotionEvent.ACTION_DOWN,
+                    MotionEvent.ACTION_MOVE,
+                    MotionEvent.ACTION_MOVE,
+                    MotionEvent.ACTION_MOVE,
+                    MotionEvent.ACTION_MOVE,
+                    MotionEvent.ACTION_UP
+            };
+            final long[] delays = {0L, 16L, 32L, 48L, 64L, 80L};
+            final float[] yOffsets = {0f, -dyPerStep, -dyPerStep * 2f, -dyPerStep * 3f, -dyPerStep * 4f, -dyPerStep * 4f};
+            for (int i = 0; i < actions.length; i++) {
+                final int action = actions[i];
+                final float y = startY + yOffsets[i];
+                final long delay = delays[i];
+                MAIN_HANDLER.postDelayed(() -> {
+                    View cur = ref.get();
+                    if (cur == null || !cur.isAttachedToWindow() || !cur.isShown()) {
+                        return;
+                    }
+                    if (isInstantContainerView(cur) && !isInstantContainerExpanded(cur)) {
+                        return;
+                    }
+                    View curRoot = cur.getRootView();
+                    if (curRoot == null) {
+                        return;
+                    }
+                    long evTime = Math.max(downTime + delay, SystemClock.uptimeMillis());
+                    MotionEvent ev = MotionEvent.obtain(downTime, evTime, action, startX, y, 0);
+                    sDispatchingSyntheticTouch = true;
+                    try {
+                        curRoot.dispatchTouchEvent(ev);
+                    } catch (Throwable ignored) {
+                    } finally {
+                        sDispatchingSyntheticTouch = false;
+                        ev.recycle();
+                    }
+                }, delay);
+            }
+            XposedCompat.log("Fluid Cloud shrink upward-swipe dispatched (" + source + ", startY=" + Math.round(startY) + ")");
+        }, 200L);
+    }
+
+    private static boolean collapseNotificationShadeNatively(Context launchCtx) {
+        boolean collapsed = false;
+        Object mgr = sCustomRowManager;
+        if (mgr != null) {
+            try {
+                Object lazyObj = readObjectField(mgr, "shadeController");
+                Object shadeCtrl = lazyObj != null ? invokeNoArgIfExists(lazyObj, "get") : null;
+                if (shadeCtrl != null) {
+                    try {
+                        Method anim = shadeCtrl.getClass().getMethod("animateCollapseShade");
+                        anim.invoke(shadeCtrl);
+                        collapsed = true;
+                    } catch (NoSuchMethodException ignored) {
+                        Method instant = shadeCtrl.getClass().getMethod("instantCollapseShade");
+                        instant.invoke(shadeCtrl);
+                        collapsed = true;
+                    }
+                    if (collapsed) {
+                        XposedCompat.log("Fluid Cloud collapsed shade via ShadeController");
+                    }
+                }
+            } catch (Throwable t) {
+                XposedCompat.log("ShadeController collapse failed: "
+                        + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+        }
+        if (!collapsed && launchCtx != null) {
+            try {
+                Object sbm = launchCtx.getSystemService("statusbar");
+                if (sbm != null) {
+                    Method collapse = sbm.getClass().getMethod("collapsePanels");
+                    collapse.invoke(sbm);
+                    collapsed = true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return collapsed;
+    }
+
+    private static boolean tryStartActivityViaActivityStarter(Intent intent) {
+        Object mgr = sSeedlingPluginManager;
+        if (mgr == null || intent == null) return false;
+        try {
+            Object starter = readObjectField(mgr, "activityStarter");
+            if (starter == null) return false;
+            try {
+                Method post = starter.getClass().getMethod("postStartActivityDismissingKeyguard", Intent.class, int.class);
+                post.invoke(starter, intent, 0);
+                XposedCompat.log("Fluid Cloud started Level-1 panel via ActivityStarter.postStartActivityDismissingKeyguard");
+                return true;
+            } catch (NoSuchMethodException ignored) {
+            }
+            try {
+                Method start = starter.getClass().getMethod("startActivity", Intent.class, boolean.class);
+                start.invoke(starter, intent, Boolean.TRUE);
+                XposedCompat.log("Fluid Cloud started Level-1 panel via ActivityStarter.startActivity(dismissShade=true)");
+                return true;
+            } catch (NoSuchMethodException ignored) {
+            }
+        } catch (Throwable t) {
+            XposedCompat.log("ActivityStarter launch failed: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        return false;
+    }
+
+    private static void openEdifierLevel1PanelFromSystemUi(
+            Context ctx, ConfigStore.HeadsetState st, boolean collapseShade, View sourceView, String source) {
+        if (ctx == null || st == null || st.mac == null || st.mac.trim().isEmpty()) return;
+        Context launchCtx = resolveSystemUiHostContext(ctx);
+        String mac = st.mac.trim().toUpperCase(Locale.US);
+        String name = st.effectiveModelName();
+        BluetoothDevice btDev = null;
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter != null && BluetoothAdapter.checkBluetoothAddress(mac)) {
+                btDev = adapter.getRemoteDevice(mac);
+            }
+        } catch (Throwable ignored) {
+        }
+        if (collapseShade) {
+            collapseNotificationShadeNatively(launchCtx);
+        } else {
+            shrinkFloatingFluidCloudToCapsule(sourceView, source);
+        }
+        try {
+            Intent intent = new Intent(ACTION_COLOROS_DETAIL_PANEL);
+            intent.setPackage(PKG_MYDEVICES);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            intent.putExtra("device_mac_info", mac);
+            intent.putExtra("device_id", mac);
+            intent.putExtra("device_address", mac);
+            intent.putExtra("device_name", name);
+            intent.putExtra("device_connect_state", 2);
+            if (btDev != null) {
+                intent.putExtra(BluetoothDevice.EXTRA_DEVICE, btDev);
+            }
+            boolean launched = collapseShade && tryStartActivityViaActivityStarter(intent);
+            if (!launched) {
+                launchCtx.startActivity(intent);
+            }
+            String logMsg = "Fluid Cloud tapped [" + source + "] -> opened Level-1 panel for " + name + " (" + mac + ")";
+            XposedCompat.log(logMsg);
+            XposedCompat.forwardLogToBt(launchCtx, "SYSUI", logMsg);
+        } catch (Throwable t) {
+            XposedCompat.log("openEdifierLevel1PanelFromSystemUi failed [" + source + "]: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+            try {
+                Intent fallback = new Intent("com.oplus.mydevices.AIRPODS_SETTING");
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (btDev != null) {
+                    fallback.putExtra("device", btDev);
+                }
+                boolean launchedFb = collapseShade && tryStartActivityViaActivityStarter(fallback);
+                if (!launchedFb) {
+                    launchCtx.startActivity(fallback);
+                }
+                String fbMsg = "Fluid Cloud tapped [" + source + "] -> opened fallback AIRPODS_SETTING for " + name + " (" + mac + ")";
+                XposedCompat.log(fbMsg);
+                XposedCompat.forwardLogToBt(launchCtx, "SYSUI", fbMsg);
+            } catch (Throwable t2) {
+                XposedCompat.log("openEdifierLevel1PanelFromSystemUi fallback failed [" + source + "]: "
+                        + t2.getClass().getSimpleName() + ": " + t2.getMessage());
+            }
+        }
     }
 
     private static void hookBluetoothTile(ClassLoader cl, ConfigStore.HookConfig cfg) {

@@ -58,6 +58,20 @@ public final class XposedCompat {
         return sModule;
     }
 
+    public static void deoptimizePluginMethod(Executable executable) {
+        XposedModule module = sModule;
+        if (module == null || executable == null) return;
+        Class<?> owner = executable.getDeclaringClass();
+        if (owner == null || !owner.getName().startsWith("com.oplus.systemui.plugins.")) {
+            return;
+        }
+        try {
+            Method m = module.getClass().getMethod("deoptimize", Executable.class);
+            m.invoke(module, executable);
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void setVerboseDebug(boolean verbose) {
         sVerboseDebug = verbose;
     }

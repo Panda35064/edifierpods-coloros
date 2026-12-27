@@ -130,6 +130,7 @@ public final class ConfigStore {
     public static final String EXTRA_MULTIPOINT_ACTION = "multipoint_action";
     public static final String EXTRA_INT_VAL = "int_val";
     public static final String EXTRA_INT_VAL2 = "int_val2";
+    public static final String EXTRA_INT_VAL3 = "int_val3";
     public static final String EXTRA_GAIN_DB = "gain_db";
     public static final String EXTRA_FREQ_HZ = "freq_hz";
     public static final String EXTRA_GAIN_X10 = "gain_x10";
@@ -789,6 +790,7 @@ public final class ConfigStore {
         // Connectivity & codecs
         public boolean supportsMultipoint = false;
         public int multipointInquiredType = 0;
+        public int multipointIndex = -1;
         public boolean multipointEnabled = false;
         public String multipointDevices = "";
         public boolean supportsPairingRecord = false;
@@ -799,6 +801,7 @@ public final class ConfigStore {
         public boolean supportsHdCodec = false;
         public int hdCodecGroup = 0;
         public int hdCodecMode = 0;
+        public int hdLhdcMode = 0;
         public boolean supportsConnectionMode = false;
         public int connectionModeInquiredType = 0;
         public int connectionPriorMode = 0;
@@ -890,6 +893,7 @@ public final class ConfigStore {
             c.inEarMode = inEarMode;
             c.supportsMultipoint = supportsMultipoint;
             c.multipointInquiredType = multipointInquiredType;
+            c.multipointIndex = multipointIndex;
             c.multipointEnabled = multipointEnabled;
             c.multipointDevices = multipointDevices;
             c.supportsPairingRecord = supportsPairingRecord;
@@ -900,6 +904,7 @@ public final class ConfigStore {
             c.supportsHdCodec = supportsHdCodec;
             c.hdCodecGroup = hdCodecGroup;
             c.hdCodecMode = hdCodecMode;
+            c.hdLhdcMode = hdLhdcMode;
             c.supportsConnectionMode = supportsConnectionMode;
             c.connectionModeInquiredType = connectionModeInquiredType;
             c.connectionPriorMode = connectionPriorMode;
@@ -1109,7 +1114,9 @@ public final class ConfigStore {
                     + (supportsLhdc ? 1 : 0) + "|"
                     + lhdcMode + "|"
                     + inEarGroupIndex + "|"
-                    + inEarMode;
+                    + inEarMode + "|"
+                    + hdLhdcMode + "|"
+                    + multipointIndex;
         }
 
         public static HeadsetState deserialize(String raw) {
@@ -1211,6 +1218,8 @@ public final class ConfigStore {
                 if (i < p.length) s.lhdcMode = Integer.parseInt(p[i++]);
                 if (i < p.length) s.inEarGroupIndex = Integer.parseInt(p[i++]);
                 if (i < p.length) s.inEarMode = Integer.parseInt(p[i++]);
+                if (i < p.length) s.hdLhdcMode = Integer.parseInt(p[i++]);
+                if (i < p.length) s.multipointIndex = Integer.parseInt(p[i++]);
                 s.supportsConnectionMode = s.supportsLdac || s.supportsLhdc || s.supportsHdCodec;
             } catch (Throwable ignored) {
             }
@@ -1378,6 +1387,36 @@ public final class ConfigStore {
         public int activeCodec = -1;
         public boolean supportsLdac = false;
         public boolean supportsAac = false;
+        public boolean supportsLhdc = false;
+        public int lhdcCodecType = -1;
+        public int activeSampleRate = 0;
+        public int activeBitsPerSample = 0;
+        public String activeCodecName = "";
+        public String lhdcCodecName = "";
+
+        public String effectiveActiveCodecName() {
+            if (activeCodecName != null && !activeCodecName.isEmpty()) return activeCodecName;
+            return codecDisplayName(activeCodec);
+        }
+
+        public String effectiveLhdcName() {
+            if (lhdcCodecName != null && !lhdcCodecName.isEmpty()) return lhdcCodecName;
+            if (lhdcCodecType >= 0) {
+                String n = codecDisplayName(lhdcCodecType);
+                if (!n.isEmpty()) return n;
+            }
+            return "LHDC";
+        }
+
+        public boolean isActiveLhdc() {
+            if (isLhdcCodecType(activeCodec)) return true;
+            if (lhdcCodecType >= 0 && activeCodec == lhdcCodecType) return true;
+            if (activeCodecName != null && !activeCodecName.isEmpty()) {
+                String u = activeCodecName.toUpperCase(Locale.US);
+                return u.contains("LHDC") || u.contains("LLAC");
+            }
+            return false;
+        }
     }
 
     public static void writeGlobalLogs(Context ctx, String text) {
@@ -1399,16 +1438,45 @@ public final class ConfigStore {
     }
 
     public static void writeGlobalCodecState(Context ctx, String mac, int activeCodec, boolean supportsLdac, boolean supportsAac) {
+        writeGlobalCodecState(ctx, mac, activeCodec, supportsLdac, supportsAac,
+                false, -1, 0, 0, "", "");
+    }
+
+    public static void writeGlobalCodecState(
+            Context ctx, String mac, int activeCodec,
+            boolean supportsLdac, boolean supportsAac,
+            boolean supportsLhdc, int lhdcCodecType,
+            int activeSampleRate, int activeBitsPerSample,
+            String activeCodecName, String lhdcCodecName) {
         if (ctx == null) return;
         try {
             String cleanMac = mac != null ? mac.trim().toUpperCase(Locale.US) : "";
-            String serialized = cleanMac + "|" + activeCodec + "|" + (supportsLdac ? "1" : "0") + "|" + (supportsAac ? "1" : "0");
+            String cleanActiveName = activeCodecName != null ? activeCodecName.replace('|', ' ').trim() : "";
+            String cleanLhdcName = lhdcCodecName != null ? lhdcCodecName.replace('|', ' ').trim() : "";
+            String serialized = cleanMac + "|" + activeCodec
+                    + "|" + (supportsLdac ? "1" : "0")
+                    + "|" + (supportsAac ? "1" : "0")
+                    + "|" + (supportsLhdc ? "1" : "0")
+                    + "|" + lhdcCodecType
+                    + "|" + activeSampleRate
+                    + "|" + activeBitsPerSample
+                    + "|" + cleanActiveName
+                    + "|" + cleanLhdcName;
             Settings.Global.putString(ctx.getContentResolver(), GLOBAL_KEY_CODEC, serialized);
         } catch (Throwable ignored) {
         }
         try {
             ctx.sendBroadcast(new Intent(ACTION_STATE_CHANGED));
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static int parseIntSafe(String s, int fallback) {
+        if (s == null) return fallback;
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (Throwable ignored) {
+            return fallback;
         }
     }
 
@@ -1421,13 +1489,33 @@ public final class ConfigStore {
             String[] parts = raw.split("\\|", -1);
             if (parts.length >= 4) {
                 out.mac = parts[0].trim();
-                out.activeCodec = Integer.parseInt(parts[1].trim());
+                out.activeCodec = parseIntSafe(parts[1], -1);
                 out.supportsLdac = "1".equals(parts[2].trim());
                 out.supportsAac = "1".equals(parts[3].trim());
             }
+            if (parts.length > 4) out.supportsLhdc = "1".equals(parts[4].trim());
+            if (parts.length > 5) out.lhdcCodecType = parseIntSafe(parts[5], -1);
+            if (parts.length > 6) out.activeSampleRate = parseIntSafe(parts[6], 0);
+            if (parts.length > 7) out.activeBitsPerSample = parseIntSafe(parts[7], 0);
+            if (parts.length > 8) out.activeCodecName = parts[8].trim();
+            if (parts.length > 9) out.lhdcCodecName = parts[9].trim();
         } catch (Throwable ignored) {
         }
         return out;
+    }
+
+    public static boolean isLhdcCodecType(int codecType) {
+        switch (codecType) {
+            case 9:
+            case 10:
+            case 11:
+            case 12:
+            case 18:
+            case 19:
+                return true;
+            default:
+                return false;
+        }
     }
 
     public static String codecDisplayName(int codecType) {
@@ -1437,10 +1525,31 @@ public final class ConfigStore {
             case CODEC_SBC: return "SBC";
             case 2: return "aptX";
             case 3: return "aptX HD";
-            case 18:
-            case 19: return "LHDC";
+            case 9:
+            case 19: return "LHDC V5";
+            case 10:
+            case 11:
+            case 12:
+            case 18: return "LHDC";
             default: return "";
         }
+    }
+
+    public static String sampleRateDisplayName(int sampleRateMask) {
+        if ((sampleRateMask & 0x20) != 0) return "192 kHz";
+        if ((sampleRateMask & 0x10) != 0) return "176.4 kHz";
+        if ((sampleRateMask & 0x08) != 0) return "96 kHz";
+        if ((sampleRateMask & 0x04) != 0) return "88.2 kHz";
+        if ((sampleRateMask & 0x02) != 0) return "48 kHz";
+        if ((sampleRateMask & 0x01) != 0) return "44.1 kHz";
+        return "";
+    }
+
+    public static String bitsPerSampleDisplayName(int bitsMask) {
+        if ((bitsMask & 0x04) != 0) return "32-bit";
+        if ((bitsMask & 0x02) != 0) return "24-bit";
+        if ((bitsMask & 0x01) != 0) return "16-bit";
+        return "";
     }
 
     public static void sendCodecCommandBroadcast(Context ctx, String mac, int codecType) {
@@ -1462,6 +1571,15 @@ public final class ConfigStore {
         Bundle b = new Bundle();
         b.putInt(EXTRA_INT_VAL, modeIndex);
         b.putInt(EXTRA_INT_VAL2, hdCodecGroup);
+        dispatchCommand(ctx, CMD_SET_HD_CODEC, mac, b);
+    }
+
+    public static void sendHdCodecCommandBroadcast(Context ctx, String mac, int hdCodecGroup, int ldacMode, int lhdcMode) {
+        Bundle b = new Bundle();
+        b.putInt(EXTRA_INT_VAL, ldacMode);
+        b.putInt(EXTRA_INT_VAL2, hdCodecGroup);
+        b.putInt(EXTRA_INT_VAL3, lhdcMode);
+        b.putBoolean(EXTRA_BOOL_VAL, true);
         dispatchCommand(ctx, CMD_SET_HD_CODEC, mac, b);
     }
 

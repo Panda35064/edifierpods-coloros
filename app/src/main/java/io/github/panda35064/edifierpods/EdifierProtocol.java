@@ -16,6 +16,7 @@ public final class EdifierProtocol {
     public static final int CMD_PROMPT_VOL_SET = 0x06;
     public static final int CMD_SCENE_QUERY = 0x08;
     public static final int CMD_SCENE_SET = 0x09;
+    public static final int CMD_DEVICE_EXCEPTION = 0x16;
     public static final int CMD_CHARGING_CASE_INFO_QUERY = 0x19;
     public static final int CMD_CUSTOM_EQ_QUERY = 0x43;
     public static final int CMD_CUSTOM_EQ_SET = 0x44;
@@ -217,11 +218,37 @@ public final class EdifierProtocol {
 
     public static final class HdCodecState {
         public final int groupIndex;
+        public final int ldacMode;
+        public final int lhdcMode;
         public final int modeIndex;
 
         public HdCodecState(int groupIndex, int modeIndex) {
+            this(groupIndex, modeIndex, 0);
+        }
+
+        public HdCodecState(int groupIndex, int ldacMode, int lhdcMode) {
             this.groupIndex = groupIndex;
-            this.modeIndex = modeIndex;
+            this.ldacMode = ldacMode;
+            this.lhdcMode = lhdcMode;
+            EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(groupIndex);
+            this.modeIndex = (groupIndex > 0 && spec.supportsLhdc && !spec.supportsLdac) ? lhdcMode : ldacMode;
+        }
+    }
+
+    public static final class MultipointState {
+        public final boolean isIndexed;
+        public final int index;
+        public final boolean enabled;
+        public final boolean restartRequired;
+        public final boolean mutuallyExclusiveWithHd;
+
+        public MultipointState(boolean isIndexed, int index, boolean enabled,
+                               boolean restartRequired, boolean mutuallyExclusiveWithHd) {
+            this.isIndexed = isIndexed;
+            this.index = index;
+            this.enabled = enabled;
+            this.restartRequired = restartRequired;
+            this.mutuallyExclusiveWithHd = mutuallyExclusiveWithHd;
         }
     }
 
@@ -512,14 +539,44 @@ public final class EdifierProtocol {
     }
 
     public static byte[] buildHdCodecSet(int modeValue) {
-        return buildHdCodecSet(0, modeValue);
+        return buildHdCodecSet(0, modeValue, 0);
     }
 
     public static byte[] buildHdCodecSet(int groupIndex, int modeValue) {
         if (groupIndex > 0) {
-            return new byte[]{(byte) (groupIndex & 0xFF), (byte) (modeValue & 0xFF)};
+            EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(groupIndex);
+            if (spec.supportsLhdc && !spec.supportsLdac) {
+                return buildHdCodecSet(groupIndex, 0, modeValue);
+            }
         }
-        return new byte[]{(byte) (modeValue & 0xFF)};
+        return buildHdCodecSet(groupIndex, modeValue, 0);
+    }
+
+    /**
+     * Builds {@code 0xEC 0x92} ({@code HighDefinitionAudioCodecSet}) payload matching EC v8.5.8
+     * {@code HighDefinitionAudioCodecCodec.encode()}:
+     * <ul>
+     *   <li>Dual-codec groups ({@code G1, G2, G3, G5, G6, G11}): 3 bytes {@code [group, ldacMode, lhdcMode]}</li>
+     *   <li>LHDC-only groups ({@code G7, G10, G13, G18}): 2 bytes {@code [group, lhdcMode]}</li>
+     *   <li>LDAC-only groups ({@code G4, G8, G9, G12, G14..G17}): 2 bytes {@code [group, ldacMode]}</li>
+     * </ul>
+     */
+    public static byte[] buildHdCodecSet(int groupIndex, int ldacMode, int lhdcMode) {
+        if (groupIndex <= 0) {
+            return new byte[]{(byte) (ldacMode & 0xFF)};
+        }
+        EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(groupIndex);
+        if (spec.isDualCodec()) {
+            return new byte[]{
+                    (byte) (groupIndex & 0xFF),
+                    (byte) (ldacMode & 0xFF),
+                    (byte) (lhdcMode & 0xFF)
+            };
+        }
+        if (spec.supportsLhdc) {
+            return new byte[]{(byte) (groupIndex & 0xFF), (byte) (lhdcMode & 0xFF)};
+        }
+        return new byte[]{(byte) (groupIndex & 0xFF), (byte) (ldacMode & 0xFF)};
     }
 
     public static byte[] buildMultipointSetLegacy(boolean enabled) {
@@ -528,6 +585,13 @@ public final class EdifierProtocol {
 
     public static byte[] buildMultipointSetIndexed(int index, boolean enabled) {
         return new byte[]{(byte) (index & 0xFF), (byte) (enabled ? 1 : 0)};
+    }
+
+    public static byte[] buildMultipointSet(boolean isIndexed, int index, boolean enabled) {
+        if (isIndexed && index >= 0) {
+            return buildMultipointSetIndexed(index, enabled);
+        }
+        return buildMultipointSetLegacy(enabled);
     }
 
     public static byte[] buildPairRecordAction(String targetMac) {
@@ -639,9 +703,19 @@ public final class EdifierProtocol {
     public static HdCodecState parseHdCodecResponse(byte[] p) {
         if (p == null || p.length == 0) return null;
         if (p.length == 1) {
-            return new HdCodecState(0, p[0] & 0xFF);
+            return new HdCodecState(0, p[0] & 0xFF, 0);
         }
-        return new HdCodecState(p[0] & 0xFF, p[1] & 0xFF);
+        int groupIndex = p[0] & 0xFF;
+        EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(groupIndex);
+        if (spec.isDualCodec()) {
+            int ldac = p[1] & 0xFF;
+            int lhdc = p.length >= 3 ? (p[2] & 0xFF) : 0;
+            return new HdCodecState(groupIndex, ldac, lhdc);
+        }
+        if (spec.supportsLhdc) {
+            return new HdCodecState(groupIndex, 0, p[1] & 0xFF);
+        }
+        return new HdCodecState(groupIndex, p[1] & 0xFF, 0);
     }
 
     public static CustomEqState parseCustomEqResponse(byte[] p) {
@@ -684,13 +758,50 @@ public final class EdifierProtocol {
         return new CustomEqState(groupIndex, eqIndex, bands);
     }
 
-    public static boolean parseMultipoint(byte[] p) {
-        if (p == null || p.length == 0) return false;
+    public static MultipointState parseMultipointState(byte[] p) {
+        if (p == null || p.length == 0) return null;
         if (p.length == 1) {
             int v = p[0] & 0xFF;
-            return v == 2 || v == 1 && false; // legacy: 2=ON, 1=OFF
+            if (v != 1 && v != 2) return null;
+            return new MultipointState(false, -1, v == 2, true, true);
         }
-        return (p[1] & 0xFF) == 1;
+        int idx = p[0] & 0xFF;
+        int raw = p[1] & 0xFF;
+        if (raw != 0 && raw != 1) return null;
+        boolean restart = (idx == 0 || idx == 2 || idx == 0xFF);
+        boolean mutexHd = (idx == 0 || idx == 1);
+        return new MultipointState(true, idx, raw == 1, restart, mutexHd);
+    }
+
+    public static boolean parseMultipoint(byte[] p) {
+        MultipointState st = parseMultipointState(p);
+        return st != null && st.enabled;
+    }
+
+    public static int parseDeviceExceptionCode(byte[] p) {
+        if (p == null || p.length == 0) return -1;
+        return p[0] & 0xFF;
+    }
+
+    public static String describeDeviceException(int code) {
+        switch (code) {
+            case 1:
+                return "仅在双耳均在线的情况下可用";
+            case 2:
+                return "请将一只耳机放入充电盒后再试";
+            case 3:
+                return "当前连接状态下无法开启该功能";
+            case 4:
+                return "双设备连接开启时无法开启高清音频编码，请先关闭双设备连接";
+            case 5:
+                return "当前场景下无法执行该操作";
+            case 7:
+                return "空间音频模式下暂不支持调整均衡器";
+            case 8:
+                return "当前功能与高清音频编码互斥，请先关闭 LDAC / LHDC 后再试";
+            default:
+                return "耳机拒绝了该操作（异常码 " + code + "）";
+        }
     }
 
     private static boolean inRange1To100(int v) {

@@ -28,11 +28,11 @@
     <!-- Top Status Card -->
     <string name="status_title_active">Module Active</string>
     <string name="status_title_inactive">Module Inactive</string>
-    <string name="status_sub_active">v1.0.1 · API 102</string>
+    <string name="status_sub_active">v1.0.2 · API 102</string>
     <string name="status_sub_inactive">Enable module in LSPosed and restart Bluetooth</string>
     <string name="badge_api_102">API 102</string>
 
-    <string name="chip_version">v1.0.1</string>
+    <string name="chip_version">v1.0.2</string>
     <string name="chip_coloros">ColorOS 16/17</string>
     <string name="chip_lsposed">API 102</string>
 
@@ -248,6 +248,8 @@
     <string name="btn_update_download">Download Update APK</string>
     <string name="btn_update_open_repo">Open Repo</string>
     <string name="dialog_changelog_title">Changelog</string>
+    <string name="changelog_v102_title">v1.0.2</string>
+    <string name="changelog_v102_body" formatted="false">• Rebuilt HD audio codec (LDAC / LHDC) protocol framing across 18 model groups (including W820NB Hi-Res Edition), fixing unexpected pairing-mode resets when switching codecs under multipoint and adding confirmation prompts\n• Fixed 96kHz / 192kHz LHDC negotiation staying stuck at 48kHz on devices like OnePlus Pad Pro / ColorOS 17, with automatic Android A2DP sample-rate sync and live negotiated codec readout\n• Refined Connection &amp; Audio UI: unified mutually exclusive LDAC / LHDC toggles with conditional sample-rate options, automatic HD-codec disable when enabling multipoint, and readable device error prompts\n• Upgraded ColorOS 17 Fluid Cloud interaction: auto-expand banner on connect before collapsing to capsule; tap capsule to expand natively, tap expanded card to open Level-1 panel and shrink back to capsule\n• Tightened native pairing dialog suppression and hardened SystemUI hook boundaries for everyday stability</string>
     <string name="changelog_v101_title">v1.0.1</string>
     <string name="changelog_v101_body" formatted="false">• Connected to standalone protocol &amp; catalog repo Panda35064/edifier-protocol (catalog/v1/) with 3-mirror parallel racing (jsDelivr / Fastly / GitHub), manifest.json SHA-256 verification, and cross-process hot-reload for products, series, and OUI/BLE filter rules\n• Preserved instant offline WebP assets for bundled models with on-demand official OSS caching for new models, plus sync progress state and up-to-date toast feedback\n• Upgraded dual-source LSPosed / GitHub module update checker with accurate semver &amp; build-code (bXXXX) parsing\n• Added Panda35064 / edifier-protocol link in About Credits and dual CoolApk / GitHub links for maintainer Panda君</string>
     <string name="changelog_v100_title">v1.0.0</string>

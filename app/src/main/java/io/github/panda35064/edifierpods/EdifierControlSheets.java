@@ -385,18 +385,31 @@ public final class EdifierControlSheets {
     public static String formatConnectionSummary(Context ctx, ConfigStore.HeadsetState st, ConfigStore.CodecState cs) {
         if (st == null || !st.connected) return loc(ctx, "未連線", "未连接", "Disconnected");
         List<String> parts = new ArrayList<>();
-        if (st.supportsHdCodec) {
-            EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(st.hdCodecGroup);
-            if (spec.supportsLdac && st.hdCodecMode == 2) parts.add("LDAC 96k");
-            else if (spec.supportsLdac && st.hdCodecMode == 1) parts.add("LDAC 48k");
-            else if (spec.supportsLhdc && !spec.supportsLdac && st.hdCodecMode > 0 && st.hdCodecMode < spec.lhdcLabels.length) {
-                parts.add("LHDC " + spec.lhdcLabels[st.hdCodecMode]);
+        boolean codecAvailable = cs != null && cs.activeCodec >= 0 && isCodecAvailable(st, cs, st.mac);
+        EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(st.hdCodecGroup);
+        boolean mpMutexBlock = st.supportsMultipoint && st.multipointEnabled
+                && (spec.closesMultipoint() || st.multipointIndex < 0 || st.multipointIndex == 0 || st.multipointIndex == 1);
+
+        if (codecAvailable) {
+            String cname = cs.effectiveActiveCodecName();
+            String sr = ConfigStore.sampleRateDisplayName(cs.activeSampleRate);
+            boolean isHdA2dp = cs.activeCodec == ConfigStore.CODEC_LDAC || cs.isActiveLhdc();
+            if (!cname.isEmpty()) {
+                parts.add((isHdA2dp && !sr.isEmpty()) ? (cname + " " + sr) : cname);
             }
-        } else if (st.supportsLhdc && st.lhdcMode > 0) {
-            parts.add("LHDC");
-        } else if (cs != null && cs.activeCodec >= 0) {
-            String cname = ConfigStore.codecDisplayName(cs.activeCodec);
-            if (!cname.isEmpty()) parts.add(cname);
+        }
+        if (parts.isEmpty() && !mpMutexBlock) {
+            if (st.supportsHdCodec) {
+                if (spec.supportsLdac && st.hdCodecMode == 2) {
+                    parts.add("LDAC 96k");
+                } else if (spec.supportsLdac && st.hdCodecMode == 1) {
+                    parts.add("LDAC 48k");
+                } else if (spec.supportsLhdc && st.hdLhdcMode > 0 && st.hdLhdcMode < spec.lhdcLabels.length) {
+                    parts.add("LHDC " + spec.lhdcLabels[st.hdLhdcMode]);
+                }
+            } else if (st.supportsLhdc && st.lhdcMode > 0) {
+                parts.add("LHDC");
+            }
         }
         if (st.supportsMultipoint) {
             parts.add(st.multipointEnabled ? loc(ctx, "雙設備開", "双设备开", "Dual On") : loc(ctx, "雙設備關", "双设备关", "Dual Off"));
@@ -553,9 +566,17 @@ public final class EdifierControlSheets {
     public static void showConfirmSheet(
             Context uiCtx, CouiBottomSheet.Palette pal,
             String title, String message, String confirmText, boolean destructive, Runnable onConfirm) {
+        showConfirmSheet(uiCtx, pal, title, message, confirmText, destructive, onConfirm, null);
+    }
+
+    public static void showConfirmSheet(
+            Context uiCtx, CouiBottomSheet.Palette pal,
+            String title, String message, String confirmText, boolean destructive,
+            Runnable onConfirm, Runnable onCancel) {
         if (uiCtx == null) return;
         CouiBottomSheet.SheetHandle sheet = CouiBottomSheet.createCouiDialog(uiCtx, pal);
         addCouiDialogHeader(sheet.card, uiCtx, pal, title, message);
+        final boolean[] confirmed = new boolean[]{false};
 
         LinearLayout btnRow = new LinearLayout(uiCtx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -572,6 +593,7 @@ public final class EdifierControlSheets {
 
         TextView btnOk = buildCouiDialogButton(uiCtx, pal, confirmText, destructive ? 2 : 1);
         btnOk.setOnClickListener(v -> {
+            confirmed[0] = true;
             hapticConfirm(v);
             sheet.dialog.dismiss();
             if (onConfirm != null) onConfirm.run();
@@ -581,6 +603,11 @@ public final class EdifierControlSheets {
         btnRow.addView(btnOk, oLp);
 
         sheet.card.addView(btnRow, rowLp);
+        if (onCancel != null) {
+            sheet.dialog.setOnDismissListener(d -> {
+                if (!confirmed[0]) onCancel.run();
+            });
+        }
         sheet.dialog.show();
     }
 
@@ -1313,19 +1340,54 @@ public final class EdifierControlSheets {
     }
 
     private static int sLastLdacRateMode = -1;
+    private static int sLastLhdcRateMode = -1;
+    private static String sLastShownExceptionEvent = "";
+
+    private static String lhdcRateSubtitle(Context uiCtx, String label) {
+        if (label == null) return null;
+        if (label.contains("192")) {
+            return loc(uiCtx, "最高解析規格（需設備與音源支援）", "最高解析规格（需设备与音源支持）", "Highest resolution (requires host & source support)");
+        }
+        if (label.contains("96")) {
+            return loc(uiCtx, "兼顧高解析與連線穩定性", "兼顾高解析与连接稳定性", "Balances high resolution and link stability");
+        }
+        if (label.contains("48") || label.contains("44.1")) {
+            return loc(uiCtx, "優先連線穩定性與低功耗", "优先连接稳定性与低功耗", "Prioritizes link stability and lower power");
+        }
+        return null;
+    }
+
+    private static void maybeNotifyDeviceException(Context uiCtx, ConfigStore.HeadsetState st) {
+        if (uiCtx == null || st == null || st.lastEvent == null) return;
+        String ev = st.lastEvent;
+        if (!ev.startsWith("ex:") || ev.equals(sLastShownExceptionEvent)) return;
+        String[] parts = ev.split(":", -1);
+        if (parts.length < 3) return;
+        try {
+            int code = Integer.parseInt(parts[1]);
+            long ts = Long.parseLong(parts[2]);
+            if (Math.abs(System.currentTimeMillis() - ts) > 12_000L) return;
+            sLastShownExceptionEvent = ev;
+            String msg = EdifierProtocol.describeDeviceException(code);
+            MAIN_HANDLER.post(() -> android.widget.Toast.makeText(uiCtx, msg, android.widget.Toast.LENGTH_LONG).show());
+        } catch (Throwable ignored) {
+        }
+    }
 
     public static void showConnectionAndMultipointSheet(Context uiCtx, Context cmdCtx, CouiBottomSheet.Palette pal,
                                                         ConfigStore.HeadsetState initialSt, HostStage stage, OnStateDispatched cb) {
         LinearLayout body = createPageContainer(uiCtx);
         final int[] optimisticCodec = new int[]{-1};
-        final Boolean[] optimisticLdacOn = new Boolean[]{null};
         final int[] optimisticLdacMode = new int[]{-1};
+        final int[] optimisticLhdcMode = new int[]{-1};
+        final Boolean[] optimisticMultipoint = new Boolean[]{null};
         final Runnable[] rebuildRef = new Runnable[1];
         rebuildRef[0] = () -> {
             ConfigStore.HeadsetState st = ConfigStore.readGlobalState(cmdCtx);
             if (!st.connected && initialSt != null) st = initialSt;
+            maybeNotifyDeviceException(uiCtx, st);
             populateConnectionBody(body, uiCtx, cmdCtx, pal, st, stage, cb,
-                    optimisticCodec, optimisticLdacOn, optimisticLdacMode, rebuildRef[0]);
+                    optimisticCodec, optimisticLdacMode, optimisticLhdcMode, optimisticMultipoint, rebuildRef[0]);
         };
         rebuildRef[0].run();
         pushStagePage(stage, uiCtx, pal, loc(uiCtx, "連線與音質", "连接与音质", "Connection & Audio"), body, rebuildRef[0]);
@@ -1334,20 +1396,85 @@ public final class EdifierControlSheets {
     private static void populateConnectionBody(
             LinearLayout body, Context uiCtx, Context cmdCtx, CouiBottomSheet.Palette pal,
             ConfigStore.HeadsetState st, HostStage stage, OnStateDispatched cb,
-            int[] optimisticCodec, Boolean[] optimisticLdacOn, int[] optimisticLdacMode,
-            Runnable rebuild) {
+            int[] optimisticCodec, int[] optimisticLdacMode, int[] optimisticLhdcMode,
+            Boolean[] optimisticMultipoint, Runnable rebuild) {
         body.removeAllViews();
         final String mac = st != null ? st.mac : "";
         ConfigStore.CodecState cs = ConfigStore.readGlobalCodecState(uiCtx);
         boolean codecCardShown = isCodecAvailable(st, cs, mac);
         int effectiveActiveCodec = optimisticCodec[0] >= 0 ? optimisticCodec[0] : cs.activeCodec;
 
-        // 1) Android A2DP Codec selector
+        // Shared HD codec & multipoint mutex computation (needed for A2DP target sample rate as well)
+        final int hdGroup = (st != null && st.hdCodecGroup > 0) ? st.hdCodecGroup : 0x11;
+        final EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(hdGroup);
+        final boolean showLdac = st != null && (st.supportsLdac || (st.supportsHdCodec && spec.supportsLdac));
+        final boolean showLhdc = st != null && (st.supportsLhdc || (st.supportsHdCodec && spec.supportsLhdc));
+        final boolean useHdForLdac = st != null && st.supportsHdCodec;
+        final boolean useLegacyLhdc = st != null && st.supportsLhdc && !st.supportsHdCodec;
+        final int mpIdx = st != null ? st.multipointIndex : -1;
+        final boolean mpRestart = (mpIdx < 0 || mpIdx == 0 || mpIdx == 2 || mpIdx == 0xFF);
+        final boolean mpMutexHd = st != null && st.supportsMultipoint
+                && (spec.closesMultipoint() || mpIdx < 0 || mpIdx == 0 || mpIdx == 1);
+        final boolean effectiveMultipointOn = st != null
+                && (optimisticMultipoint[0] != null ? optimisticMultipoint[0] : st.multipointEnabled);
+        final boolean blockedByMultipoint = mpMutexHd && effectiveMultipointOn
+                && optimisticLdacMode[0] <= 0 && optimisticLhdcMode[0] <= 0;
+
+        final int rawLdacMode = st == null ? 0 : (useHdForLdac ? st.hdCodecMode : st.ldacMode);
+        final int rawLhdcMode = st == null ? 0 : (useLegacyLhdc ? st.lhdcMode : st.hdLhdcMode);
+        int curLdacMode = blockedByMultipoint ? 0 : (optimisticLdacMode[0] >= 0 ? optimisticLdacMode[0] : rawLdacMode);
+        int curLhdcMode = blockedByMultipoint ? 0 : (optimisticLhdcMode[0] >= 0 ? optimisticLhdcMode[0] : rawLhdcMode);
+        if (showLdac && showLhdc && curLdacMode > 0 && curLhdcMode > 0) {
+            curLdacMode = 0;
+        }
+        final int effLdacMode = curLdacMode;
+        final int effLhdcMode = curLhdcMode;
+
+        int tmpDesiredLhdcSr = 0;
+        if (effLhdcMode > 0) {
+            if (spec.lhdcLabels != null && spec.lhdcLabels.length > 2 && effLhdcMode < spec.lhdcLabels.length) {
+                String lbl = spec.lhdcLabels[effLhdcMode];
+                if (lbl != null) {
+                    if (lbl.contains("192")) tmpDesiredLhdcSr = 0x20;
+                    else if (lbl.contains("96")) tmpDesiredLhdcSr = 0x08;
+                    else if (lbl.contains("48")) tmpDesiredLhdcSr = 0x02;
+                }
+            } else if (spec.lhdcLabels == null || spec.lhdcLabels.length > 2) {
+                tmpDesiredLhdcSr = effLhdcMode == 3 ? 0x20 : (effLhdcMode == 2 ? 0x08 : (effLhdcMode == 1 ? 0x02 : 0));
+            }
+        }
+        final int desiredLhdcSr = tmpDesiredLhdcSr;
+        final int desiredLdacSr = effLdacMode > 0
+                ? (useHdForLdac
+                        ? (effLdacMode == 2 ? 0x08 : (effLdacMode == 1 ? 0x02 : 0))
+                        : (effLdacMode == 1 ? 0x08 : (effLdacMode == 2 ? 0x02 : 0)))
+                : 0;
+
+        // 1) Android A2DP Codec selector + live negotiated codec/sample-rate readout
         if (codecCardShown) {
             addSectionHeader(body, uiCtx, pal, loc(uiCtx, "藍牙音訊編碼", "蓝牙音频编码", "Bluetooth Audio Codec"));
             LinearLayout card = createCard(uiCtx, pal);
             RadioGroupController codecGroup = new RadioGroupController(pal);
             boolean div = false;
+            boolean showLhdcA2dp = cs.supportsLhdc || cs.isActiveLhdc() || ConfigStore.isLhdcCodecType(effectiveActiveCodec);
+            if (showLhdcA2dp) {
+                final int lhdcA2dpType = cs.lhdcCodecType >= 0
+                        ? cs.lhdcCodecType
+                        : (ConfigStore.isLhdcCodecType(effectiveActiveCodec) ? effectiveActiveCodec : 9);
+                final String lhdcTitle = cs.effectiveLhdcName();
+                addRadioRow(card, uiCtx, pal, codecGroup, lhdcA2dpType,
+                        lhdcTitle, loc(uiCtx, "高解析低延遲藍牙音訊", "高解析低延迟蓝牙音频", "High-res low-latency Bluetooth audio"),
+                        effectiveActiveCodec == lhdcA2dpType || ConfigStore.isLhdcCodecType(effectiveActiveCodec), div, () -> {
+                            codecGroup.select(lhdcA2dpType);
+                            optimisticCodec[0] = lhdcA2dpType;
+                            hapticTap(card);
+                            pauseRefreshBriefly(900L);
+                            ConfigStore.sendCodecCommandBroadcast(cmdCtx, mac, lhdcA2dpType, desiredLhdcSr);
+                            if (cb != null) cb.onUpdated();
+                            MAIN_HANDLER.post(rebuild);
+                        });
+                div = true;
+            }
             if (cs.supportsLdac) {
                 addRadioRow(card, uiCtx, pal, codecGroup, ConfigStore.CODEC_LDAC,
                         "LDAC", loc(uiCtx, "高清無損藍牙音訊", "高清无损蓝牙音频", "High-res Bluetooth audio"),
@@ -1356,7 +1483,7 @@ public final class EdifierControlSheets {
                             optimisticCodec[0] = ConfigStore.CODEC_LDAC;
                             hapticTap(card);
                             pauseRefreshBriefly(900L);
-                            ConfigStore.sendCodecCommandBroadcast(cmdCtx, mac, ConfigStore.CODEC_LDAC);
+                            ConfigStore.sendCodecCommandBroadcast(cmdCtx, mac, ConfigStore.CODEC_LDAC, desiredLdacSr);
                             if (cb != null) cb.onUpdated();
                             MAIN_HANDLER.post(rebuild);
                         });
@@ -1389,142 +1516,335 @@ public final class EdifierControlSheets {
                     });
             finalizeCard(card, uiCtx);
             body.addView(card);
+
+            String a2dpFooter;
+            if (optimisticCodec[0] >= 0 && optimisticCodec[0] != cs.activeCodec) {
+                a2dpFooter = loc(uiCtx,
+                        "正在向系統請求切換藍牙音訊編碼…",
+                        "正在向系统请求切换蓝牙音频编码…",
+                        "Requesting Bluetooth audio codec switch…");
+            } else {
+                String activeLabel = cs.effectiveActiveCodecName();
+                if (activeLabel.isEmpty()) activeLabel = "type=" + cs.activeCodec;
+                String rateLabel = ConfigStore.sampleRateDisplayName(cs.activeSampleRate);
+                String bitsLabel = ConfigStore.bitsPerSampleDisplayName(cs.activeBitsPerSample);
+                StringBuilder sb = new StringBuilder();
+                sb.append(loc(uiCtx, "當前系統實際協商：", "当前系统实际协商：", "Active A2DP stream: "));
+                sb.append(activeLabel);
+                if (!rateLabel.isEmpty()) {
+                    sb.append(" · ").append(rateLabel);
+                } else {
+                    sb.append(loc(uiCtx, "（取樣率待系統上報）", "（采样率待系统上报）", " (sample rate pending)"));
+                }
+                if (!bitsLabel.isEmpty()) {
+                    sb.append(" · ").append(bitsLabel);
+                }
+                a2dpFooter = sb.toString();
+            }
+            addGroupFooter(body, uiCtx, pal, a2dpFooter);
         }
 
-        // 2) Dynamic HD Audio Codec (LDAC protocol toggle + conditional sample rate / LHDC)
-        if (st != null && (st.supportsHdCodec || st.supportsLdac || st.supportsLhdc)) {
-            final int hdGroup = st.hdCodecGroup > 0 ? st.hdCodecGroup : 0x11;
-            EdifierProtocolGroups.HdCodecGroupSpec spec = EdifierProtocolGroups.getHdCodecSpec(hdGroup);
-            boolean showLdac = st.supportsLdac || (st.supportsHdCodec && spec.supportsLdac);
-            boolean showLhdc = st.supportsLhdc || (st.supportsHdCodec && spec.supportsLhdc);
+        // 2) Unified HD Audio Protocol card + at most ONE conditional sample-rate card
+        if (st != null && (showLdac || showLhdc)) {
+            final String[] lhdcLabels = spec.lhdcLabels.length > 1
+                    ? spec.lhdcLabels
+                    : new String[]{"关闭 LHDC", "48 kHz", "96 kHz", "192 kHz"};
+            final int maxLhdcIdx = Math.max(1, lhdcLabels.length - 1);
+            final int defaultLdacRate = useHdForLdac ? 1 : 2;
+            final int defaultLhdcRate = (sLastLhdcRateMode > 0 && sLastLhdcRateMode <= maxLhdcIdx)
+                    ? sLastLhdcRateMode
+                    : Math.min(2, maxLhdcIdx);
+
+            if (effLdacMode > 0) sLastLdacRateMode = effLdacMode;
+            if (effLhdcMode > 0) sLastLhdcRateMode = effLhdcMode;
+
+            final boolean ldacProtoOn = showLdac && effLdacMode > 0;
+            final boolean lhdcProtoOn = showLhdc && effLhdcMode > 0 && !ldacProtoOn;
+
+            final String hdApplyFooter;
+            final String hdConfirmMsg;
+            if (spec.closesMultipoint() || useLegacyLhdc) {
+                hdApplyFooter = loc(uiCtx,
+                        "切換高清音訊編碼後耳機將進入藍牙配對模式，並暫時關閉雙設備連線，請前往系統藍牙重新選擇連線。",
+                        "切换高清音频编码后耳机将进入蓝牙配对模式，并暂时关闭双设备连接，请前往系统蓝牙重新选择连接。",
+                        "Headset will enter Bluetooth pairing mode and temporarily disable dual-device connection.");
+                hdConfirmMsg = loc(uiCtx,
+                        "套用後耳機將會進入藍牙配對狀態，並暫時關閉雙設備連線功能。如需恢復使用，請在系統藍牙頁面重新連線，是否繼續？",
+                        "应用后耳机将会进入蓝牙配对状态，并暂时关闭双设备连接功能。如需恢复使用，请在系统蓝牙页面重新连接，是否继续？",
+                        "Applying will put the headset into Bluetooth pairing mode and temporarily disable dual-device connection. Continue?");
+            } else if (spec.requiresRepair()) {
+                hdApplyFooter = loc(uiCtx,
+                        "切換高清音訊編碼後耳機將進入藍牙配對模式，請前往系統藍牙重新選擇連線。",
+                        "切换高清音频编码后耳机将进入蓝牙配对模式，请前往系统蓝牙重新选择连接。",
+                        "Headset will enter Bluetooth pairing mode after applying; reconnect from system Bluetooth settings.");
+                hdConfirmMsg = loc(uiCtx,
+                        "套用後耳機將會進入藍牙配對狀態，請在系統藍牙頁面重新連線，是否繼續？",
+                        "应用后耳机将会进入蓝牙配对状态，请在系统蓝牙页面重新连接，是否继续？",
+                        "Applying will put the headset into Bluetooth pairing mode. Continue?");
+            } else {
+                hdApplyFooter = loc(uiCtx,
+                        "控制耳機端是否啟用高清音訊協定，開關或切換後耳機將短暫重連以生效。",
+                        "控制耳机端是否启用高清音频协议，开关或切换后耳机将短暂重连以生效。",
+                        "Controls headset HD audio protocol; briefly reconnects to apply.");
+                hdConfirmMsg = null;
+            }
+
+            addSectionHeader(body, uiCtx, pal, loc(uiCtx, "耳機高清協定", "耳机高清协议", "Headset HD Protocol"));
+            LinearLayout protoCard = createCard(uiCtx, pal);
+            boolean protoDiv = false;
 
             if (showLdac) {
-                final boolean useHd = st.supportsHdCodec;
-                final int rawMode = useHd ? st.hdCodecMode : st.ldacMode;
-                final int curMode = optimisticLdacMode[0] >= 0 ? optimisticLdacMode[0] : rawMode;
-                if (curMode != 0) {
-                    sLastLdacRateMode = curMode;
-                }
-                final int defaultRateMode = useHd ? 1 : 2; // 44.1/48 kHz balanced
-                final boolean ldacProtoOn = optimisticLdacOn[0] != null
-                        ? optimisticLdacOn[0]
-                        : (curMode != 0);
-
-                addSectionHeader(body, uiCtx, pal, loc(uiCtx, "耳機高清協定", "耳机高清协议", "Headset HD Protocol"));
-                LinearLayout protoCard = createCard(uiCtx, pal);
+                String ldacSub = (mpMutexHd && effectiveMultipointOn)
+                        ? loc(uiCtx, "與雙設備連線互斥，開啟後將關閉雙設備", "与双设备连接互斥，开启后将关闭双设备", "Disables dual connection while enabled")
+                        : (showLhdc
+                        ? loc(uiCtx, "開啟後將自動關閉 LHDC 協定", "开启后将自动关闭 LHDC 协议", "Automatically disables LHDC")
+                        : null);
                 addSwitchRow(protoCard, uiCtx, pal,
                         loc(uiCtx, "開啟耳機 LDAC 協定", "开启耳机 LDAC 协议", "Enable Headset LDAC Protocol"),
-                        null,
-                        ldacProtoOn, false, checked -> {
-                            int targetMode = checked
-                                    ? (sLastLdacRateMode > 0 ? sLastLdacRateMode : defaultRateMode)
+                        ldacSub,
+                        ldacProtoOn, protoDiv, checked -> {
+                            final int targetLdac = checked
+                                    ? (sLastLdacRateMode > 0 ? sLastLdacRateMode : defaultLdacRate)
                                     : 0;
-                            optimisticLdacOn[0] = checked;
-                            optimisticLdacMode[0] = targetMode;
-                            if (checked && cs.supportsLdac) {
-                                optimisticCodec[0] = ConfigStore.CODEC_LDAC;
-                            } else if (!checked && cs.supportsAac) {
-                                optimisticCodec[0] = ConfigStore.CODEC_AAC;
-                            }
-                            pauseRefreshBriefly(1200L);
-                            if (useHd) {
-                                ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, targetMode);
+                            Runnable applyAction = () -> {
+                                optimisticLdacMode[0] = targetLdac;
+                                if (checked) {
+                                    optimisticLhdcMode[0] = 0;
+                                    if (mpMutexHd) optimisticMultipoint[0] = false;
+                                }
+                                if (!spec.requiresRepair()) {
+                                    if (checked && cs.supportsLdac) {
+                                        optimisticCodec[0] = ConfigStore.CODEC_LDAC;
+                                    } else if (!checked && cs.supportsAac) {
+                                        optimisticCodec[0] = ConfigStore.CODEC_AAC;
+                                    }
+                                }
+                                pauseRefreshBriefly(1200L);
+                                if (useHdForLdac) {
+                                    ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, targetLdac, 0);
+                                } else {
+                                    ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LDAC, mac, targetLdac);
+                                }
+                                if (cb != null) cb.onUpdated();
+                                MAIN_HANDLER.post(rebuild);
+                            };
+                            if (useHdForLdac && hdConfirmMsg != null) {
+                                showConfirmSheet(uiCtx, pal,
+                                        loc(uiCtx, "切換高清音訊編碼", "切换高清音频编码", "Switch HD Audio Codec"),
+                                        hdConfirmMsg,
+                                        loc(uiCtx, "確定切換", "确定切换", "Continue"),
+                                        false, applyAction, rebuild);
                             } else {
-                                ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LDAC, mac, targetMode);
+                                applyAction.run();
                             }
-                            if (cb != null) cb.onUpdated();
-                            MAIN_HANDLER.post(rebuild);
                         });
-                finalizeCard(protoCard, uiCtx);
-                body.addView(protoCard);
-                addGroupFooter(body, uiCtx, pal, loc(uiCtx,
-                        "控制耳機端是否啟用 LDAC 高清音訊協定，開關後耳機將短暫重連以生效。",
-                        "控制耳机端是否启用 LDAC 高清音频协议，开关后耳机将短暂重连以生效。",
-                        "Controls whether LDAC is enabled on the headset; briefly reconnects to apply."));
+                protoDiv = true;
+            }
 
-                boolean showSampleRateCard = ldacProtoOn
-                        && (!codecCardShown || effectiveActiveCodec == ConfigStore.CODEC_LDAC);
-                if (showSampleRateCard) {
-                    addSectionHeader(body, uiCtx, pal, loc(uiCtx, "LDAC 取樣率", "LDAC 采样率", "LDAC Sample Rate"));
-                    LinearLayout card = createCard(uiCtx, pal);
-                    RadioGroupController rateGroup = new RadioGroupController(pal);
-                    int[] vals = useHd ? new int[]{2, 1} : new int[]{1, 2};
-                    String[] titles = new String[]{
-                            loc(uiCtx, "96 kHz 取樣率", "96 kHz 采样率", "96 kHz Sample Rate"),
-                            loc(uiCtx, "44.1 / 48 kHz 取樣率", "44.1 / 48 kHz 采样率", "44.1 / 48 kHz Sample Rate")
-                    };
-                    String[] subs = new String[]{
-                            loc(uiCtx, "側重音訊解析與音質表現", "侧重音频解析与音质表现", "Prioritize resolution and audio quality"),
-                            loc(uiCtx, "兼顧音訊品質與連線穩定性", "兼顾音频质量与连接稳定性", "Balance quality and link stability")
-                    };
-                    int selectedRate = (curMode != 0) ? curMode : defaultRateMode;
-                    for (int i = 0; i < vals.length; i++) {
-                        final int modeVal = vals[i];
-                        addRadioRow(card, uiCtx, pal, rateGroup, modeVal, titles[i], subs[i],
-                                selectedRate == modeVal, i > 0, () -> {
+            if (showLhdc) {
+                String lhdcSub = (mpMutexHd && effectiveMultipointOn)
+                        ? loc(uiCtx, "與雙設備連線互斥，開啟後將關閉雙設備", "与双设备连接互斥，开启后将关闭双设备", "Disables dual connection while enabled")
+                        : (showLdac
+                        ? loc(uiCtx, "開啟後將自動關閉 LDAC 協定", "开启后将自动关闭 LDAC 协议", "Automatically disables LDAC")
+                        : null);
+                addSwitchRow(protoCard, uiCtx, pal,
+                        loc(uiCtx, "開啟耳機 LHDC 協定", "开启耳机 LHDC 协议", "Enable Headset LHDC Protocol"),
+                        lhdcSub,
+                        lhdcProtoOn, protoDiv, checked -> {
+                            final int targetLhdc = checked ? defaultLhdcRate : 0;
+                            Runnable applyAction = () -> {
+                                optimisticLhdcMode[0] = targetLhdc;
+                                if (checked) {
+                                    optimisticLdacMode[0] = 0;
+                                    if (mpMutexHd) optimisticMultipoint[0] = false;
+                                }
+                                pauseRefreshBriefly(1200L);
+                                if (useLegacyLhdc) {
+                                    ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LHDC, mac, targetLhdc);
+                                } else {
+                                    ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, 0, targetLhdc);
+                                }
+                                if (cb != null) cb.onUpdated();
+                                MAIN_HANDLER.post(rebuild);
+                            };
+                            if (hdConfirmMsg != null) {
+                                showConfirmSheet(uiCtx, pal,
+                                        loc(uiCtx, "切換高清音訊編碼", "切换高清音频编码", "Switch HD Audio Codec"),
+                                        hdConfirmMsg,
+                                        loc(uiCtx, "確定切換", "确定切换", "Continue"),
+                                        false, applyAction, rebuild);
+                            } else {
+                                applyAction.run();
+                            }
+                        });
+            }
+            finalizeCard(protoCard, uiCtx);
+            body.addView(protoCard);
+            addGroupFooter(body, uiCtx, pal, hdApplyFooter);
+
+            // Conditional sample-rate card: shown only when the corresponding protocol switch is ON
+            if (!blockedByMultipoint && ldacProtoOn && !lhdcProtoOn) {
+                addSectionHeader(body, uiCtx, pal, loc(uiCtx, "LDAC 取樣率", "LDAC 采样率", "LDAC Sample Rate"));
+                LinearLayout card = createCard(uiCtx, pal);
+                RadioGroupController rateGroup = new RadioGroupController(pal);
+                int[] vals = useHdForLdac ? new int[]{2, 1} : new int[]{1, 2};
+                String[] titles = new String[]{
+                        loc(uiCtx, "96 kHz 取樣率", "96 kHz 采样率", "96 kHz Sample Rate"),
+                        loc(uiCtx, "44.1 / 48 kHz 取樣率", "44.1 / 48 kHz 采样率", "44.1 / 48 kHz Sample Rate")
+                };
+                String[] subs = new String[]{
+                        loc(uiCtx, "側重音訊解析與音質表現", "侧重音频解析与音质表现", "Prioritize resolution and audio quality"),
+                        loc(uiCtx, "兼顧音訊品質與連線穩定性", "兼顾音频质量与连接稳定性", "Balance quality and link stability")
+                };
+                final int selectedRate = effLdacMode > 0 ? effLdacMode : defaultLdacRate;
+                for (int i = 0; i < vals.length; i++) {
+                    final int modeVal = vals[i];
+                    addRadioRow(card, uiCtx, pal, rateGroup, modeVal, titles[i], subs[i],
+                            selectedRate == modeVal, i > 0, () -> {
+                                if (selectedRate == modeVal) return;
+                                Runnable applyAction = () -> {
                                     rateGroup.select(modeVal);
                                     sLastLdacRateMode = modeVal;
                                     optimisticLdacMode[0] = modeVal;
+                                    optimisticLhdcMode[0] = 0;
                                     hapticTap(card);
                                     pauseRefreshBriefly(1200L);
-                                    if (useHd) {
-                                        ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, modeVal);
+                                    if (useHdForLdac) {
+                                        ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, modeVal, 0);
                                     } else {
                                         ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LDAC, mac, modeVal);
                                     }
                                     if (cb != null) cb.onUpdated();
-                                });
-                    }
-                    finalizeCard(card, uiCtx);
-                    body.addView(card);
-                    addGroupFooter(body, uiCtx, pal, loc(uiCtx,
-                            "切換取樣率後耳機將短暫重連以套用新規格。",
-                            "切换采样率后耳机将短暂重连以应用新规格。",
-                            "Changing sample rate briefly reconnects the headset."));
-                }
-            }
-
-            if (showLhdc) {
-                addSectionHeader(body, uiCtx, pal, loc(uiCtx, "LHDC 高清編碼", "LHDC 高清编码", "LHDC Sample Rate"));
-                LinearLayout card = createCard(uiCtx, pal);
-                RadioGroupController lhdcGroup = new RadioGroupController(pal);
-                String[] labels = spec.lhdcLabels.length > 0
-                        ? spec.lhdcLabels
-                        : new String[]{"关闭 LHDC", "48 kHz", "96 kHz", "192 kHz"};
-                final int curMode = st.supportsLhdc ? st.lhdcMode : st.hdCodecMode;
-                final boolean useLegacyLhdc = st.supportsLhdc && !st.supportsHdCodec;
-                for (int i = labels.length - 1; i >= 0; i--) {
-                    final int modeVal = i;
-                    addRadioRow(card, uiCtx, pal, lhdcGroup, modeVal, labels[i], null,
-                            curMode == modeVal, i < labels.length - 1, () -> {
-                                lhdcGroup.select(modeVal);
-                                hapticTap(card);
-                                pauseRefreshBriefly(1200L);
-                                if (useLegacyLhdc) {
-                                    ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LHDC, mac, modeVal);
+                                    MAIN_HANDLER.post(rebuild);
+                                };
+                                if (useHdForLdac && hdConfirmMsg != null) {
+                                    showConfirmSheet(uiCtx, pal,
+                                            loc(uiCtx, "切換 LDAC 取樣率", "切换 LDAC 采样率", "Change LDAC Sample Rate"),
+                                            hdConfirmMsg,
+                                            loc(uiCtx, "確定切換", "确定切换", "Continue"),
+                                            false, applyAction, rebuild);
                                 } else {
-                                    ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, modeVal);
+                                    applyAction.run();
                                 }
-                                if (cb != null) cb.onUpdated();
                             });
                 }
+                finalizeCard(card, uiCtx);
+                body.addView(card);
+            } else if (!blockedByMultipoint && lhdcProtoOn && lhdcLabels.length > 2) {
+                addSectionHeader(body, uiCtx, pal, loc(uiCtx, "LHDC 取樣率", "LHDC 采样率", "LHDC Sample Rate"));
+                LinearLayout card = createCard(uiCtx, pal);
+                RadioGroupController lhdcGroup = new RadioGroupController(pal);
+                final int selectedLhdc = effLhdcMode > 0 ? effLhdcMode : defaultLhdcRate;
+                boolean rowDiv = false;
+                for (int i = lhdcLabels.length - 1; i >= 1; i--) {
+                    final int modeVal = i;
+                    addRadioRow(card, uiCtx, pal, lhdcGroup, modeVal,
+                            lhdcLabels[i], lhdcRateSubtitle(uiCtx, lhdcLabels[i]),
+                            selectedLhdc == modeVal, rowDiv, () -> {
+                                if (selectedLhdc == modeVal) return;
+                                Runnable applyAction = () -> {
+                                    lhdcGroup.select(modeVal);
+                                    sLastLhdcRateMode = modeVal;
+                                    optimisticLhdcMode[0] = modeVal;
+                                    optimisticLdacMode[0] = 0;
+                                    hapticTap(card);
+                                    pauseRefreshBriefly(1200L);
+                                    if (useLegacyLhdc) {
+                                        ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LHDC, mac, modeVal);
+                                    } else {
+                                        ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, 0, modeVal);
+                                    }
+                                    if (cb != null) cb.onUpdated();
+                                    MAIN_HANDLER.post(rebuild);
+                                };
+                                if (hdConfirmMsg != null) {
+                                    showConfirmSheet(uiCtx, pal,
+                                            loc(uiCtx, "切換 LHDC 取樣率", "切换 LHDC 采样率", "Change LHDC Sample Rate"),
+                                            hdConfirmMsg,
+                                            loc(uiCtx, "確定切換", "确定切换", "Continue"),
+                                            false, applyAction, rebuild);
+                                } else {
+                                    applyAction.run();
+                                }
+                            });
+                    rowDiv = true;
+                }
+                finalizeCard(card, uiCtx);
                 body.addView(card);
             }
         }
 
         // 3) Multipoint (0x7D)
         if (st != null && st.supportsMultipoint) {
+            final boolean anyHdActiveNow = effLdacMode > 0 || effLhdcMode > 0
+                    || (!blockedByMultipoint && (st.hdCodecMode > 0 || st.hdLhdcMode > 0 || st.ldacMode > 0 || st.lhdcMode > 0));
             addSectionHeader(body, uiCtx, pal, loc(uiCtx, "雙設備連線", "双设备连接", "Dual Connection"));
             LinearLayout card = createCard(uiCtx, pal);
             addSwitchRow(card, uiCtx, pal,
                     loc(uiCtx, "同時連接兩台設備", "同时连接两台设备", "Connect two devices"),
                     loc(uiCtx, "無縫切換手機與電腦音訊", "无缝切换手机与电脑音频", "Switch seamlessly between hosts"),
-                    st.multipointEnabled, false, checked -> {
-                        pauseRefreshBriefly(500L);
-                        ConfigStore.sendCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_MULTIPOINT, mac, 0, 0, false, checked);
-                        if (cb != null) cb.onUpdated();
+                    effectiveMultipointOn, false, checked -> {
+                        if (checked && mpMutexHd && anyHdActiveNow) {
+                            showConfirmSheet(uiCtx, pal,
+                                    loc(uiCtx, "開啟雙設備連線", "开启双设备连接", "Enable Dual Connection"),
+                                    loc(uiCtx,
+                                            "受限於藍牙頻寬，開啟雙設備連線前需先關閉 LDAC / LHDC 高清協定（關閉後耳機將重啟或進入配對，重連後即可開啟雙設備）。是否現在關閉高清協定？",
+                                            "受限于蓝牙带宽，开启双设备连接前需先关闭 LDAC / LHDC 高清协议（关闭后耳机将重启或进入配对，重连后即可开启双设备）。是否现在关闭高清协议？",
+                                            "Enabling dual connection requires turning off LDAC/LHDC first (headset will restart or enter pairing mode). Turn off HD codec now?"),
+                                    loc(uiCtx, "關閉高清協定", "关闭高清协议", "Turn Off HD Codec"),
+                                    false, () -> {
+                                        optimisticLdacMode[0] = 0;
+                                        optimisticLhdcMode[0] = 0;
+                                        optimisticMultipoint[0] = false;
+                                        pauseRefreshBriefly(1200L);
+                                        if (st.supportsHdCodec) {
+                                            ConfigStore.sendHdCodecCommandBroadcast(cmdCtx, mac, hdGroup, 0, 0);
+                                        } else if (st.supportsLdac && st.ldacMode > 0) {
+                                            ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LDAC, mac, 0);
+                                        } else if (st.supportsLhdc && st.lhdcMode > 0) {
+                                            ConfigStore.sendIntCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_LHDC, mac, 0);
+                                        }
+                                        if (cb != null) cb.onUpdated();
+                                        MAIN_HANDLER.post(rebuild);
+                                    }, rebuild);
+                            return;
+                        }
+                        Runnable applyAction = () -> {
+                            optimisticMultipoint[0] = checked;
+                            if (checked && mpMutexHd) {
+                                optimisticLdacMode[0] = 0;
+                                optimisticLhdcMode[0] = 0;
+                            }
+                            pauseRefreshBriefly(800L);
+                            ConfigStore.sendCommandBroadcast(cmdCtx, ConfigStore.CMD_SET_MULTIPOINT, mac, 0, 0, false, checked);
+                            if (cb != null) cb.onUpdated();
+                            MAIN_HANDLER.post(rebuild);
+                        };
+                        if (mpRestart) {
+                            showConfirmSheet(uiCtx, pal,
+                                    checked ? loc(uiCtx, "開啟雙設備連線", "开启双设备连接", "Enable Dual Connection")
+                                            : loc(uiCtx, "關閉雙設備連線", "关闭双设备连接", "Disable Dual Connection"),
+                                    loc(uiCtx,
+                                            "開關雙設備連線後耳機將即刻重啟並可能進入藍牙配對模式，請在系統藍牙頁面重新連線，是否繼續？",
+                                            "开关双设备连接后耳机将即刻重启并可能进入蓝牙配对模式，请在系统蓝牙页面重新连接，是否继续？",
+                                            "Toggling dual connection restarts the headset and may enter pairing mode. Continue?"),
+                                    loc(uiCtx, "確定", "确定", "Continue"),
+                                    false, applyAction, rebuild);
+                        } else {
+                            applyAction.run();
+                        }
                     });
+            finalizeCard(card, uiCtx);
             body.addView(card);
+            addGroupFooter(body, uiCtx, pal, mpMutexHd
+                    ? loc(uiCtx,
+                            "開啟時可同時連接兩台設備，但受藍牙頻寬限制高清音訊編碼（LDAC / LHDC）將無法使用；切換後耳機將重啟或重連。",
+                            "开启时可同时连接两台设备，但受蓝牙带宽限制高清音频编码（LDAC / LHDC）将无法使用；切换后耳机将重启或重连。",
+                            "Connects two devices simultaneously; LDAC/LHDC is unavailable while enabled.")
+                    : loc(uiCtx,
+                            "開啟後可同時連接兩台設備；切換後耳機將短暫重連或重啟以生效。",
+                            "开启后可同时连接两台设备；切换后耳机将短暂重连或重启以生效。",
+                            "Connects two devices simultaneously; briefly reconnects or restarts to apply."));
         }
 
         // 4) Pairing Records (0xAD / 0xAE / 0xAF / 0xB0)

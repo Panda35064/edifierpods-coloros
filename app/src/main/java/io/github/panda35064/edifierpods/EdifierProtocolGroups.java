@@ -167,19 +167,42 @@ public final class EdifierProtocolGroups {
     }
 
     public static final class HdCodecGroupSpec {
+        public static final int APPLY_RECONNECT = 0;
+        public static final int APPLY_REPAIR = 1;
+        public static final int APPLY_REPAIR_CLOSE_MULTIPOINT = 2;
+
         public final int groupIndex;
         public final boolean supportsLdac;
         public final String[] ldacLabels;
         public final boolean supportsLhdc;
         public final String[] lhdcLabels;
+        public final int applyBehavior;
 
         public HdCodecGroupSpec(int groupIndex, boolean supportsLdac, String[] ldacLabels,
                                 boolean supportsLhdc, String[] lhdcLabels) {
+            this(groupIndex, supportsLdac, ldacLabels, supportsLhdc, lhdcLabels, APPLY_RECONNECT);
+        }
+
+        public HdCodecGroupSpec(int groupIndex, boolean supportsLdac, String[] ldacLabels,
+                                boolean supportsLhdc, String[] lhdcLabels, int applyBehavior) {
             this.groupIndex = groupIndex;
             this.supportsLdac = supportsLdac;
             this.ldacLabels = ldacLabels != null ? ldacLabels : new String[0];
             this.supportsLhdc = supportsLhdc;
             this.lhdcLabels = lhdcLabels != null ? lhdcLabels : new String[0];
+            this.applyBehavior = applyBehavior;
+        }
+
+        public boolean isDualCodec() {
+            return supportsLdac && supportsLhdc;
+        }
+
+        public boolean requiresRepair() {
+            return applyBehavior == APPLY_REPAIR || applyBehavior == APPLY_REPAIR_CLOSE_MULTIPOINT;
+        }
+
+        public boolean closesMultipoint() {
+            return applyBehavior == APPLY_REPAIR_CLOSE_MULTIPOINT;
         }
     }
 
@@ -373,31 +396,44 @@ public final class EdifierProtocolGroups {
         String[] lhdc3 = new String[]{"关闭 LHDC", "44.1/48 kHz", "96 kHz"};
         switch (groupIndex) {
             case 1:
+                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdcStd,
+                        HdCodecGroupSpec.APPLY_REPAIR);
+            case 2:
+                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdc44,
+                        HdCodecGroupSpec.APPLY_RECONNECT);
+            case 3:
+                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdcBitrate,
+                        HdCodecGroupSpec.APPLY_RECONNECT);
             case 5:
             case 6:
-                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdcStd);
-            case 2:
-                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdc44);
-            case 3:
-                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdcBitrate);
-            case 11:
-                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdc3);
-            case 4:
+                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdcStd,
+                        HdCodecGroupSpec.APPLY_REPAIR_CLOSE_MULTIPOINT);
+            case 7:
+                return new HdCodecGroupSpec(groupIndex, false, null, true, lhdcStd,
+                        HdCodecGroupSpec.APPLY_REPAIR_CLOSE_MULTIPOINT);
             case 8:
+                return new HdCodecGroupSpec(groupIndex, true, ldac, false, null,
+                        HdCodecGroupSpec.APPLY_REPAIR_CLOSE_MULTIPOINT);
+            case 11:
+                return new HdCodecGroupSpec(groupIndex, true, ldac, true, lhdc3,
+                        HdCodecGroupSpec.APPLY_REPAIR);
+            case 10:
+                return new HdCodecGroupSpec(groupIndex, false, null, true, lhdcStd,
+                        HdCodecGroupSpec.APPLY_RECONNECT);
+            case 13:
+            case 18:
+                return new HdCodecGroupSpec(groupIndex, false, null, true, lhdc44,
+                        HdCodecGroupSpec.APPLY_RECONNECT);
+            case 4:
             case 9:
             case 12:
             case 14:
             case 15:
             case 16:
             case 17:
-                return new HdCodecGroupSpec(groupIndex, true, ldac, false, null);
-            case 7:
-            case 10:
-            case 13:
-            case 18:
-                return new HdCodecGroupSpec(groupIndex, false, null, true, lhdcStd);
             default:
-                return new HdCodecGroupSpec(groupIndex, true, ldac, false, null);
+                return new HdCodecGroupSpec(groupIndex, true, ldac, false, null,
+                        HdCodecGroupSpec.APPLY_RECONNECT);
         }
     }
 

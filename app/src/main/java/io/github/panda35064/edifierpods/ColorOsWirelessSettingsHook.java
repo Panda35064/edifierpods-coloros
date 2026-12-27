@@ -98,9 +98,6 @@ public final class ColorOsWirelessSettingsHook {
                         }
                         XposedCompat.log("Suppressed ColorOS BluetoothPairingRequest (active popup pair)");
                         param.setResult(null);
-                    } else if (cfg.openCasePopup && EdifierDeviceDetector.isEdifierDevice(dev)) {
-                        XposedCompat.log("Suppressed ColorOS BluetoothPairingRequest (routed to SonyPods open-case popup)");
-                        param.setResult(null);
                     }
                 }
             });
@@ -133,10 +130,7 @@ public final class ColorOsWirelessSettingsHook {
                             dev.setPairingConfirmation(true);
                         } catch (Throwable ignored) {
                         }
-                        XposedCompat.log("Suppressed ColorOS BluetoothPairingDialog for popup-initiated Sony pairing");
-                        act.finish();
-                    } else if (cfg.openCasePopup && EdifierDeviceDetector.isEdifierDevice(dev)) {
-                        XposedCompat.log("Suppressed ColorOS BluetoothPairingDialog (routed to SonyPods open-case popup)");
+                        XposedCompat.log("Suppressed ColorOS BluetoothPairingDialog (active popup pair)");
                         act.finish();
                     }
                 }

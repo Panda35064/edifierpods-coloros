@@ -28,11 +28,11 @@
     <!-- Top Status Card -->
     <string name="status_title_active">模組已啟用</string>
     <string name="status_title_inactive">模組未啟用</string>
-    <string name="status_sub_active">v1.0.1 · API 102</string>
+    <string name="status_sub_active">v1.0.2 · API 102</string>
     <string name="status_sub_inactive">請在 LSPosed 勾選作用域並重啟藍牙</string>
     <string name="badge_api_102">API 102</string>
 
-    <string name="chip_version">v1.0.1</string>
+    <string name="chip_version">v1.0.2</string>
     <string name="chip_coloros">ColorOS 16/17</string>
     <string name="chip_lsposed">API 102</string>
 
@@ -248,6 +248,8 @@
     <string name="btn_update_download">下載更新 APK</string>
     <string name="btn_update_open_repo">開啟倉庫頁面</string>
     <string name="dialog_changelog_title">更新日誌</string>
+    <string name="changelog_v102_title">v1.0.2</string>
+    <string name="changelog_v102_body" formatted="false">• 重構高解析音訊編碼（LDAC / LHDC）協定與 18 組機型規則，適配 W820NB 臻品版等雙編碼機型，修復雙裝置互斥導致切換編碼意外進入配對模式的問題並新增確認提示\n• 修復部分機型（如 OnePlus Pad Pro / ColorOS 17）切換 96kHz / 192kHz 後系統仍停留在 48kHz 的協商問題，新增系統 A2DP 取樣率自動同步與即時協商狀態顯示\n• 優化「連線與音質」互動：歸併 LDAC / LHDC 互斥開關，依條件顯示取樣率；開啟雙裝置連線自動關閉互斥協定，新增裝置異常碼中文提示\n• 升級 ColorOS 17 流體雲互動：連線耳機先展開橫幅再自動收起；點擊小膠囊原生展開，點擊展開卡開啟一級控制卡並自動收起回膠囊（不銷毀工作階段）\n• 收緊配對彈窗抑制邊界並加固 SystemUI 掛鉤範圍，進一步提升日常穩定性</string>
     <string name="changelog_v101_title">v1.0.1</string>
     <string name="changelog_v101_body" formatted="false">• 對接獨立協定與設定倉 Panda35064/edifier-protocol（catalog/v1/），新增 jsDelivr / Fastly / GitHub 三鏡像並行競速與 manifest.json SHA-256 秒級校驗，支援產品目錄、系列目錄與 OUI／泛用 BLE UUID 過濾規則跨程序熱重載\n• 舊機型自動回填內建離線 WebP 官圖、新機型按需拉取官方 OSS 快取；熱更新支援防抖狀態提示與「已是最新設定」回饋\n• 完善 LSPosed / GitHub 雙源模組檢查更新，修復版本與建置號（bXXXX）解析及對比顯示\n• 關於頁「作者與致謝」新增 Panda35064 / edifier-protocol 倉庫入口，並為維護者 Panda君提供酷安主頁與 GitHub 倉庫雙入口</string>
     <string name="changelog_v100_title">v1.0.0</string>
